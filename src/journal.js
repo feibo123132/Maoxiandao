@@ -6,7 +6,10 @@
   const {FOLKS,DISTRICTS}=Q;
   const pic=(sheet,id,cl='')=>`<canvas width="232" height="232" class="pic ${cl}" data-sheet="${sheet}" data-frame="${id}"></canvas>`;
   const item=i=>pic('goods',i);
-  const petIcon=id=>id===16?pic('wings',3):pic('pets',id);
+  const market=[[0,1,2],[5,6],[3,4,7]];
+  const recipes=cook=>cook ? [6] : [0,1,2];
+  const supplyIcon=id=>pic(...R.itemArt(id));
+  const petIcon=(id,grown=false)=>pic(...R.petArt(id,grown));
   const swatch=rank=>`style="--q:${QUALITY[rank].color};--qi:${QUALITY[rank].ink}"`;
   const btn=(name,value,label,style='',disabled=false,def=false)=>
     `<button class="small-btn ${style}" data-action="${name}" data-value="${value}" ${disabled?'disabled':''} ${def?'data-default':''}>${label}</button>`;
@@ -36,11 +39,18 @@
     ['风铃守护者','收集各岛风铃',(r,p)=>p.records.reduce((v,o)=>v+o.bells,0),72],
     ['满天繁星','获取全部星星',(r,p)=>p.records.reduce((v,o)=>v+o.stars,0),72],
     ['小岛挚友','完成村民故事',r=>Object.keys(r.quest.tasks).filter(k=>k.startsWith('p') && r.quest.tasks[k].paid).length,19],
-    ['万物相伴','收齐伙伴图鉴',r=>r.pets.filter(Boolean).length,17]
+    ['万物相伴','收齐伙伴图鉴',r=>r.pets.filter(Boolean).length,PETS.length]
   ];
+  function riftButton(p) {
+    const next=p.rpg.rift+1, ready=I.canRift(p,next);
+    const area=STAGES[I.riftStage(next)].area;
+    const reason=I.canTrial(p)?'先解锁'+I.ISLES[area]+' · Lv.'+I.REGIONS[area].level:'通过风鸣钟塔解锁';
+    return btn('rift',next,ready?'挑战下一层':reason,'green',!ready,ready);
+  }
+
   function journal(api) {
     const {profile:p,getGame,refresh,panel,push,back,save,notify,play,travel,action}=api;
-    let page=0,filter=0,slot=0,pet=16,h=0,npc=0,reply='',vendor='',activity='',mini=null;
+    let page=0,filter=0,slot=0,stock=0,pet=16,h=0,npc=0,reply='',vendor='',activity='',mini=null;
     let selected=0,lastWheel=0;
     const r=()=>p.rpg;
     const town=()=>getGame()?.town;
@@ -55,7 +65,7 @@
     const heroSwitch=()=>tabs(HEROES.map(x=>x.name),h,'lookHero');
     const inspect=()=>r().gear.find(g=>g.id===selected);
     const current=g=>r().worn.includes(g.id);
-    const gearInfo=g=>R.describeGear(g,r().refine[g.slot]).join(' · ');
+    const gearInfo=g=>R.describeGear(g,r().refine[g.slot]).map(s=>'<span>'+s+'</span>').join('　');
     function gear() {
       const a=r(), listGear=a.gear.filter(g=>filter===0 || g.slot===filter-1)
         .sort((x,y)=>Number(current(y))-Number(current(x)) || y.rank-x.rank || y.id-x.id);
@@ -85,36 +95,49 @@
           const g=a.gear.find(o=>o.id===a.worn[k]);
           return g?`<button data-action="inspectWorn" data-value="${g.id}" ${swatch(g.rank)}>${item(R.iconOf(g))}</button>`:`<span>${SLOTS[i]}</span>`;
         })}</div>
-        <p class="fine">成长与装备　伤害 +${total.damage}%　生命 +${total.hp}　暴击 +${total.crit}%</p>
+        <div class="gear-stats" aria-label="成长与装备加成">
+          <span>伤害 <b>+${total.damage}%</b></span>
+          <span>生命 <b>+${total.hp}</b></span>
+          <span>暴击 <b>+${total.crit}%</b></span>
+          <span>减伤 <b>${total.armor}%</b></span>
+          <span>闪避冷却 <b>${total.dash?'−':''}${total.dash}%</b></span>
+          <span>暴伤 <b>+${total.critDmg}%</b></span>
+        </div>
         ${preview}
       </aside></div>`;
     }
     function supplies() {
+      const consumable=[0,1,2,5,6];
       return `<div class="supplies">${list(ITEMS,([name,desc],i)=>`<div class="line inset">
-        ${item(i)}${stack(name+' × '+r().items[i],desc)}
-        ${i===3?'':btn('useItem',i,'使用','green',!live() || !r().items[i])}</div>`)}</div>
-        <p class="fine">战斗中可用药，三种药剂共享 2 秒冷却。靠近野生伙伴才能用星砂网。</p>
+        ${supplyIcon(i)}${stack(name+' × '+r().items[i],desc)}
+        ${consumable.includes(i)?btn('useItem',i,'使用','green',!live() || !r().items[i]):''}</div>`)}</div>
+        <p class="fine">战斗中可使用药剂和料理，共享 2 秒冷却。网和蜜露莓可在捕捉时使用。</p>
         <div class="ingredients">${item(11)} 矿晶 × ${r().ore}　 晨露草 × ${r().herbs}　 鱼获 × ${r().fish.reduce((a,b)=>a+b,0)}</div>
         <div class="fish-list">${list(I.FISH,(s,i)=>`<span>${r().fishSeen[i]?s:"未发现"}<b>${r().fish[i]}</b></span>`)}</div>`;
     }
     function pets() {
-      const a=r(), b=a.pets[pet];
-      const areas=I.ISLES.filter((_,i)=>R.NESTS[i].includes(pet));
+      const a=r(), b=a.pets[pet], grown=R.evolved(b);
+      const lv=b?R.petLevel(b):0, next=R.petThreshold(Math.min(10,lv+1));
+      const area=R.NESTS.findIndex(ids=>ids.includes(pet));
+      const habitat=area<0?'初始伙伴':I.ISLES[area]+' · '+(R.NESTS[area][1]===pet?'较稀有':'较常见');
+      const [name,skill,detail]=R.EVOLUTIONS[pet];
       return `<div class="split"><section>
-        <div class="row"><h3>伙伴图鉴</h3><b>${a.pets.filter(Boolean).length} / 17</b></div>
-        <div class="item-grid pets scroll">${list(PETS,([name],i)=>{
-          const id=i===0 ? 16 : i-1;
+        <div class="row"><h3>伙伴图鉴</h3><b>遇见 ${a.seen.filter(Boolean).length}　结伴 ${a.pets.filter(Boolean).length} / ${PETS.length}</b></div>
+        <div class="item-grid pets scroll">${list([16,...R.NESTS.flat()],id=>{
           const buddy=a.pets[id];
-          return `<button class="tile ${pet===id?'picked':''} ${buddy?'':'undiscovered'}" data-action="lookPet" data-value="${id}" ${swatch(buddy?.rank || 0)}>
-          ${petIcon(id)}<small>${PETS[id][0]}</small>${a.pet===id?'<i>伴</i>':''}</button>`;
+          return `<button class="tile ${pet===id?'picked':''} ${buddy?'':a.seen[id]?'sighted':'undiscovered'}" data-action="lookPet" data-value="${id}" ${swatch(buddy?.rank || 0)}>
+          ${petIcon(id,R.evolved(buddy))}<small>${buddy?R.petName(buddy):PETS[id][0]}</small>${a.pet===id?'<i>伴</i>':buddy?'<i>'+R.petLevel(buddy)+'</i>':a.seen[id]?'<i>遇</i>':''}</button>`;
         })}</div>
-        <p class="fine">同伴随战斗成长。再次捕获可增加羁绊，始终保留较高品质。</p>
+        <p class="fine">同行战斗和重复捕获可增加羁绊，保留较高品质。<br>同一区连续两次通关都没有伙伴，下次探索必有踪迹。</p>
       </section><aside class="inset pet-preview" ${swatch(b?.rank || 0)}>
-        ${petIcon(pet)}<h3>${PETS[pet][0]}　${b?QUALITY[b.rank].name:'未捕获'}</h3>
-        <p>${b ? R.petText(b) : PETS[pet][1]}</p>
-        ${b?`<b>羁绊 Lv.${R.petLevel(b)}　${b.bond} / 324</b>${bar(b.bond,324)}`:''}
-        <p class="fine">${pet===16?'初始伙伴':('出没地 · '+areas.join('、'))}</p>
-        ${btn('partner',pet,a.pet===pet?'已出战':'一起出发','green',!b || a.pet===pet)}
+        <div class="pet-forms"><div class="${grown?'':'active'}">${petIcon(pet)}<b>${PETS[pet][0]}</b></div>
+          <span>Lv.${R.EVOLVE_LEVEL}<br>⟶</span><div class="${grown?'active':''}">${petIcon(pet,true)}<b>${name}</b></div>
+        </div>
+        <p class="habitat">${habitat}　${b?QUALITY[b.rank].name:a.seen[pet]?'已遇见':'未遇见'}</p>
+        ${b?`<b>羁绊 Lv.${lv}　${lv===10?'满级':b.bond+' / '+next}</b>${bar(b.bond,next)}`:''}
+        <p>天赋 · ${b?R.petText(b):PETS[pet][1]}</p>
+        <div class="pet-skill"><strong>${grown?'已领悟':'进化后'} · ${skill}</strong>　每 10 秒自动施放<p>${detail}</p></div>
+        ${btn('partner',pet,!b?'尚未捕获':a.pet===pet?'已出战':'一起出发','green',!b || a.pet===pet)}
       </aside></div>`;
     }
     function skills() {
@@ -132,7 +155,8 @@
     function taskRow(t,speaker=false) {
       const owner=FOLKS[t.owner][0], place=DISTRICTS[t.owner%5][0];
       const rewards=`${icon(4)}${t.gold}　经验 +${t.xp}　${item(11)}${t.ore}`+
-        (t.type==='story'?'　网 +2'+((r().quest.chapter+1)%4?'':'　传奇装备'):'');
+        (t.prize?'　'+ITEMS[t.prize[0]][0]+' × '+t.prize[1]:'')+
+        (t.type==='story' && (r().quest.chapter+1)%4===0?'　传奇装备':'');
       const progress=t.status==='offer' || t.status==='paid'?'':'　'+t.value+' / '+t.total;
       const interaction=t.status==='ready'?btn('claim',t.id,'交付','green'):
         t.status==='offer'?btn('accept',t.id,'接取','gold'):`<span>${status(t)}</span>`;
@@ -140,15 +164,15 @@
         <div class="stack"><strong><em>${t.group}</em> ${t.name}${progress}</strong>
         ${speaker && t.intro && t.status==='offer'?`<p>${t.intro}</p>`:''}
         <p>${t.desc}</p>
-        <small>${speaker?rewards:place+' · '+owner+'　'+status(t)}</small></div>
+        ${speaker?'':'<small>'+place+' · '+owner+'　'+status(t)+'</small>'}<small>${rewards}</small></div>
         ${speaker?interaction:btn('locate',t.owner,'前往','',live())}</div>`;
     }
     function journalTasks() {
-      const groups=['进行中','主线','日常','故事','偶遇'];
+      const groups=['进行中','主线','日常','支线','偶遇'];
       const ts=Q.tasks(p).filter(t=>filter===0?['ready','active'].includes(t.status):t.group===groups[filter]);
       return `<div class="row">${tabs(groups,filter,'filter')} <b>已交付 ${r().quest.done} 次</b></div>
         <div class="task-list scroll">${list(ts,t=>taskRow(t)) || empty(filter===1?'村长的故事已全部完成。':'暂时没有进行中的委托。去广场找村长，或与街上的居民聊聊。')}</div>
-        <p class="fine">日常与偶遇在本机午夜刷新，主线与故事会一直保留。${live()?'战斗中可查看进度，回村后可直接前往。':'选择前往可直达委托人。'}</p>`;
+        <p class="fine">日常与偶遇在本机午夜刷新，主线与支线会一直保留。${live()?'战斗中可查看进度，回村后可直接前往。':'选择前往可直达委托人。'}</p>`;
     }
     function collections() {
       let content='';
@@ -159,7 +183,13 @@
           ${btn('trophy',i,a.trophy[i]?'已领取':'领取','gold',!!a.trophy[i] || n<goal)}</div>`;
       });
       if(filter===1) content=list(I.notes,(s,i)=>`<div class="inset line">${item(13)}${stack(STAGES[i].name,a.lore[i]?s:'在高处的浮台上找找卷轴。')}</div>`);
-      if(filter===2) content=list(Object.entries(I.MONSTERS),([k,m])=>`<div class="inset line">${pic(m.sheet,m.row*(m.boss?3:4))}${stack(m.name+'　× '+a.kills[k],m.hint)}</div>`);
+      if(filter===2) content=list(I.REGIONS,region=>{
+        const kinds=region.species.flatMap(k=>[k,I.MONSTERS[k].adult]).concat(region.boss);
+        return `<h3 class="region-guide">${region.name} · Lv.${region.level}</h3>`+list(kinds,k=>{
+          const m=I.MONSTERS[k], form=m.boss?'首领':m.mature?'成熟':'幼态';
+          return `<div class="inset line">${pic(m.sheet,m.row*(m.boss?3:4))}${stack(form+' · '+m.name+'　× '+a.kills[k],m.hint)}</div>`;
+        });
+      });
       if(filter===3) content=list(FOLKS,([name,job],i)=>`<div class="inset line">${pic('folks',i)}${stack(name+' · '+job,DISTRICTS[i%5][0]+'　好感 '+a.quest.hearts[i]+(a.quest.mail[i]?' · 已读':a.quest.hearts[i]>=4?' · 有信':''))}${btn('locate',i,'拜访','',live())}</div>`);
       return `<div class="row">${tabs(['成就','手记','讨伐','居民'],filter,'filter')}<b>${['成就奖励 80 金币和 5 矿晶','已收集 '+a.lore.filter(Boolean).length+' / 24','累计击败 '+Object.values(a.kills).reduce((v,x)=>v+x,0)+' 只','好感达到 4 点可收信'][filter]}</b></div>
         <div class="collection scroll">${content}</div>`;
@@ -167,10 +197,10 @@
     function bagView() {
       return panel('冒险簿',`${title()}${tabs(titles,page,'folio')}<div class="folio-content">${[gear,supplies,pets,skills,journalTasks,collections][page]()}</div>`,'folio');
     }
-    function open(i,inPlace=false,section=0) {
+    function open(i,inPlace=false,section=0,showPet=r().pet) {
       page=i; filter=section; selected=0;
       h=live()?getGame().players[0].hero:p.hero;
-      pet=r().pet;
+      pet=showPet;
       Q.refresh(p);
       if(inPlace) refresh();
       else push('folio');
@@ -223,33 +253,37 @@
       if(id in pages) return open(pages[id]);
       if(id==='map' || id==='post') return action(id);
       if(id==='fish' || id==='music' || id==='garden') return startMini(id);
-      vendor=id; slot=0;
+      vendor=id; slot=stock=0;
       push('stall');
     }
     function stall() {
       let body='';
       const a=r();
       if(vendor==='store') {
-        body=`<div class="store-list">${list(ITEMS,([name,desc,price],i)=>`<div class="inset line">
-          ${item(i)}${stack(name+'　持有 '+a.items[i],desc)}
-          ${btn('buyItem',i,icon(4)+price+'　买 1','gold',p.coins<price || a.items[i]>=999)}
-          ${btn('buyFive',i,icon(4)+price*5+'　买 5','',p.coins<price*5 || a.items[i]>994)}</div>`)}</div>
-          <p class="fine">药水在战斗中使用。星砂网可以捕获草丛边的野生伙伴。</p>`;
+        body=`${tabs(['药剂','料理','捕捉'],stock,'stock')}
+          <div class="store-list">${list(market[stock],i=>{
+            const [name,desc,price]=ITEMS[i];
+            return `<div class="inset line">
+              ${supplyIcon(i)}${stack(name+'　持有 '+a.items[i],desc)}
+              ${btn('buyItem',i,icon(4)+price+'　买 1','gold',p.coins<price || a.items[i]>=999)}
+              ${btn('buyFive',i,icon(4)+price*5+'　买 5','',p.coins<price*5 || a.items[i]>994)}</div>`;
+          })}</div>
+          <p class="fine">${['药剂与料理可在战斗中使用，共享 2 秒冷却。','打开背包中的补给即可食用。带上鱼获，还可以请厨师煮汤。','两种网任选其一。命中绿区仍可能挣脱，每只伙伴最多尝试三次。'][stock]}</p>`;
       } else if(vendor==='forge') {
         body=`<div class="store-list">${list(SLOTS,(name,i)=>{
           const lv=a.refine[i], price=30+lv*22, cost=3+lv*2;
-          return `<div class="inset line">${item(i?i+7:4+p.hero)}${stack(name+'锻造　+'+lv+' / 10',['提高武器伤害','增加护甲生命','增加鞋靴魔力','提高饰品暴击率'][i])}
+          return `<div class="inset line">${item(i?i+7:4+p.hero)}${stack(name+'锻造　+'+lv+' / 10',['提高武器伤害','增加生命与减伤','增加魔力，缩短闪避冷却','提高暴击率和暴击伤害'][i])}
           ${lv===10?'已满级':btn('smith',i,icon(4)+price+' '+item(11)+cost+'　锻造','gold',p.coins<price || a.ore<cost)}</div>`;
         })}</div><p class="fine">锻造绑定栏位，穿戴装备后生效。换装和换职业均保留锻造等级。分解装备可得矿晶。</p>`;
       } else if(vendor==='rift') {
-        body=`<div class="rift-cover cosmos">${pic('titans',6)}
+        body=`<div class="rift-cover spire">${pic('titans',6)}
           <div>${stack('星海裂隙 · 第 '+(a.rift+1)+' 层','历史最高 '+a.rift+' 层')}
           <p>每层挑战两波怪物和一位首领。每波附带随机规则，清场后选择一种强化。只有一条命，突破每三层时额外获得一件传奇。</p></div></div>
-          <footer>${btn('rift',a.rift+1,p.records[5].stars?'挑战下一层':'通过风鸣钟塔解锁','green',!p.records[5].stars,true)}</footer>`;
+          <footer>${riftButton(p)}</footer>`;
       } else {
         const cook=vendor==='cook', count=cook?a.fish.reduce((v,b)=>v+b,0):a.herbs;
         body=`<p class="camp-line">${cook?'鱼获':'晨露草'} × ${count}　·　${cook?'消耗一条鱼，煮出两份便携补给。':'每瓶消耗两株草药。'}</p>
-          <div class="store-list">${list(ITEMS.slice(0,3),([name,desc],i)=>`<div class="inset line">${item(i)}${stack(name+' × '+(cook?2:1),desc)}${btn('craft',i,cook?'料理':'调制','green',count<(cook?1:2) || a.items[i]+(cook?2:1)>999)}</div>`)}</div>`;
+          <div class="store-list">${list(recipes(cook),i=>`<div class="inset line">${supplyIcon(i)}${stack(ITEMS[i][0]+' × '+(cook?2:1),ITEMS[i][1])}${btn('craft',i,cook?'料理':'调制','green',count<(cook?1:2) || a.items[i]+(cook?2:1)>999)}</div>`)}</div>`;
       }
       return panel(serviceNames[vendor],`<div class="row">${stack(FOLKS[npc][0],DISTRICTS[npc%5][0])}${purse()}</div>${body}`,'stall');
     }
@@ -267,11 +301,14 @@
         activity='capture';
         mini={at:performance.now(),zone:.5};
       }
+      const a=r();
       return panel('捕获伙伴',`<div class="catch-art" ${swatch(w.rank)}>${petIcon(w.id)}${stack(QUALITY[w.rank].name+' · '+PETS[w.id][0],PETS[w.id][1])}</div>
-        <p>让光点落在绿色区域内，再收网。</p>
+        <div class="net-tools">${[3,7].map(i=>btn('net',i,supplyIcon(i)+ITEMS[i][0]+' × '+a.items[i],game.net===i?'gold':'',!a.items[i])).join('')}
+          ${btn('bait',4,supplyIcon(4)+(w.fed?'已喂食':'喂莓 × '+a.items[4]),'',w.fed || !a.items[4])}</div>
+        <p>命中绿区后捕获率 <b>${game.catchChance()}%</b>　剩余 <b>${3-w.miss}</b> 次</p>
         ${trackBar(.5,game.catchWidth())}
-        <footer>${btn('cancelNet',0,'离开')}${btn('throwNet',0,item(3)+'收网　× '+r().items[3],'green',false,true)}</footer>
-        <p class="fine">每次收网消耗一张星砂网。失手后可再试，光圈会扩大。</p>`,'minigame',false);
+        <footer>${btn('cancelNet',0,'离开')}${btn('throwNet',0,supplyIcon(game.net)+'收网','green',false,true)}</footer>
+        <p class="fine">收网才消耗一张网。失手后绿区扩大，第三次失败时伙伴逃走。</p>`,'minigame catching',false);
     }
     function trackBar(x,range) {
       return `<div class="meter"><b style="left:${(x-range)*100}%;width:${range*200}%"></b><i id="cursor"></i></div>`;
@@ -286,7 +323,7 @@
         <footer>${btn('close',0,'离开')}${btn('again',0,'再来一次','green',false,true)}</footer>`;
       } else if (plant) {
         content=`<p>趁露珠还在，依次摘下三株发亮的晨露草。　${mini.beat} / 3</p>
-          <div class="patch orchard">${list(Array(9).fill(0),(_,i)=>`<button data-action="pick" data-value="${i}" class="${i===mini.target?'ripe':''}">${icon(i===mini.target?13:9)}</button>`)}</div>`;
+          <div class="patch garden">${list(Array(9).fill(0),(_,i)=>`<button data-action="pick" data-value="${i}" class="${i===mini.target?'ripe':''}">${icon(i===mini.target?13:9)}</button>`)}</div>`;
       } else if(melody) {
         content=`<p id="cue">听青羽弹一段旋律，再按顺序敲响五个音。</p>
           <div class="chimes">${list(['宫','商','角','徵'],(s,i)=>`<button data-action="note" data-value="${i}">${icon(5)}${s}</button>`)}</div>
@@ -394,6 +431,12 @@
       };
       switch(name) {
         case 'folio': open(i,api.screen()==='folio'); break;
+        case 'petPage': if(PETS[i]) open(2,false,0,i);break;
+        case 'stock': if(market[i]) {stock=i; refresh();}break;
+        case 'net':
+          if(game?.target && [3,7].includes(i) && a.items[i]) { game.net=i;refresh(); }
+          break;
+        case 'bait': if(game?.bait()) { play('heart');changed(); } break;
         case 'service': service(value); break;
         case 'letter': if(a.quest.hearts[npc]>=4) push('letter');break;
         case 'claimLetter':
@@ -410,7 +453,7 @@
         case 'teleport': travel(i); break;
         case 'residents': open(5,false,3); break;
         case 'locate':
-          if (!live()) { travel(i%5,i); talk(i); }
+          if(!live()) travel(i%5,i).then(()=>{if(api.screen()==='town' && getGame().district===i%5) talk(i);});
           break;
         case 'filter': filter=i; refresh(); break;
         case 'inspectWorn': filter=0; selected=i;refresh();break;
@@ -420,7 +463,7 @@
         case 'learn': if(R.learn(a,h,i)) changed('技能提升',true);break;
         case 'resetSkill': a.skills[h].fill(0);changed('已返还全部技能点',true);break;
         case 'path': if(a.lv>=8 && PATHS[h][i-1]) { a.paths[h]=i;changed('转职成功 · '+jobName(h),true); } break;
-        case 'partner': if(a.pets[i]) { a.pet=i; changed(PETS[i][0]+'加入队伍',true); } break;
+        case 'partner': if(a.pets[i]) { a.pet=i; changed(R.petName(a.pets[i])+'加入队伍',true); } break;
         case 'equip': if(R.equip(a,i,h)) changed(current(inspect())?'已装备':'已卸下',true);break;
         case 'protect': inspect().locked=!inspect().locked;changed();break;
         case 'sellGear': case 'recycle': case 'confirmGear': {
@@ -439,7 +482,7 @@
           break;
         case 'craft': {
           const cook=vendor==='cook',qty=cook?2:1;
-          if(a.items[i]+qty>999) return;
+          if(!recipes(cook).includes(i) || a.items[i]+qty>999) return;
           if(cook) {
             const fish=a.fish.findIndex(n=>n>0);
             if(fish<0) return;
@@ -457,7 +500,10 @@
             if(t) {
               play('level');
               reply=t.outro || '太好了，你帮了大家一个大忙。';
-              changed('金币 +'+t.gold+'　经验 +'+t.xp+'　矿晶 +'+t.ore+(t.gear?'　传奇 · '+R.gearName(t.gear.item):''));
+              const prize=t.prize?.[1]?'　'+ITEMS[t.prize[0]][0]+' × '+t.prize[1]:'';
+              const gear=t.gear?.recycled?'　满包转矿晶 +'+R.oreValue(t.gear.item):t.gear?'　传奇 · '+R.gearName(t.gear.item):'';
+              changed('金币 +'+t.gold+'　经验 +'+t.xp+'　矿晶 +'+t.ore+prize+
+                (t.rebate?'　满包折价 +'+t.rebate+' 金币':'')+gear);
             }
           }
           break;
@@ -476,5 +522,5 @@
     return {views:{folio:bagView,letter,clean:cleanView,dialogue,warp:warpView,stall,activity:miniView,capture:captureView,confirmGear},
       handle,animate,talk,open,jobName};
   }
-  Object.assign(I,{journal,pic,btn,tabs});
+  Object.assign(I,{journal,riftButton,pic,btn,tabs});
 })();

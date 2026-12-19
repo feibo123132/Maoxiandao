@@ -23,8 +23,8 @@
     ['星海特快',4,18,'星光让脚步变轻。向下穿过浮台，少走一点弯路。',[
       [353,407,158],[643,572,168,'slide'],[883,367,155,'lift'],[1134,579,155,'crack'],[1111,198,159],[717,205,149,'slide'],[412,192,136],[124,348,159],[390,598,145,'crack'],[697,416,138]]]
   ];
-  const firstStage=[0,2,4,6,9,12,15,18,21];
-  const unlocked=(p,i)=>!!ROUTES[i] && (!i || !!p.records[firstStage[i]-1]?.stars);
+  const firstStage=I.REGIONS.map(region=>region.first);
+  const unlocked=(p,i)=>!!ROUTES[i] && I.canEnter(p,firstStage[i]);
   const medal=(i,ticks)=>!ticks?0:ticks<=ROUTES[i][2]*60?3:ticks<=ROUTES[i][2]*100?2:1;
 
   class Courier extends I.Adventure {
@@ -32,6 +32,8 @@
       super({stage:firstStage[route],hero:profile.hero});
       this.courier=true;
       this.profile=profile;this.route=route;
+      this.pet.id=profile.rpg.pet;
+      this.pet.grown=I.RPG.evolved(profile.rpg.pets[this.pet.id]);
       const [name,recipient,target,line,points]=ROUTES[route];
       this.recipient=recipient;this.target=target;
       this.level={name,line,area:route,camp:-1500,mode:route===4?'ice':route===8?'float':''};
@@ -42,7 +44,6 @@
       }));
       this.platforms=this.places.slice();
       this.players=[this.player(profile.hero,0,105)];
-      this.pet.id=profile.rpg.pet;
       this.pet.x=61;this.pet.y=515;
       this.count=0;this.falls=0;this.started=false;
       this.best=profile.rpg.post[route];

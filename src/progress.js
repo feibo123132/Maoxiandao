@@ -9,18 +9,25 @@
     {name:'传奇',color:'#ffbf42',ink:'#b94b0a'}
   ];
   const ITEMS = [
-    ['樱桃露','恢复 40% 生命',18],
+    ['樱桃露','立即恢复 40% 生命',20],
     ['月泉水','恢复 55 点魔力',14],
-    ['烈阳饮','20 秒内伤害提升 30%',36],
-    ['星砂网','靠近野生伙伴后抛网，命中光圈即可捕获',35]
+    ['烈阳饮','20 秒内伤害提升 30%',39],
+    ['星砂网','命中绿区后按概率捕获',30],
+    ['蜜露莓','喂食后捕获率提高 17 个百分点',12],
+    ['麦香包','6 秒内逐渐恢复 30 生命',10],
+    ['暖潮鱼汤','恢复 30% 生命和 30 魔力',28],
+    ['星月网','绿区加宽，捕获率提高 22 个百分点',72]
   ];
+  const itemArt=i=>i<4 ? ['goods',i] : ['pantry',i+1];
   const SLOTS = ['武器','护甲','鞋靴','饰品'];
   const WEAPONS = ['剑','弓','法杖','拳套'];
   const affixes = [
-    ['利刃','伤害','%',2],['丰饶','结算金币','%',5],['星辉','暴击率','%',1],
-    ['泉涌','魔力上限','',4],['回声','合击充能','%',4],['坚韧','生命上限','',5],
-    ['敏捷','闪避冷却','%',3],['守望','减伤','%',1]
+    ['利刃','damage',2],['丰饶','money',5],['星辉','crit',1],
+    ['泉涌','mp',4],['回声','spirit',4],['坚韧','hp',5],
+    ['敏捷','dash',3],['守望','armor',1]
   ];
+  const gearLabels={damage:'伤害',hp:'生命',mp:'魔力',crit:'暴击率',armor:'减伤',dash:'闪避冷却',
+    critDmg:'暴击伤害',money:'结算金币',spirit:'合击充能'};
   const realms = ['牧风','月萤','鸣雷','深海','极霜','熔心','齿轮','翠竹','天穹'];
   const PETS = [
     ['花团兔','每 8 秒恢复生命','regen',3],['栗栗鼠','结算金币','money',7],
@@ -31,9 +38,32 @@
     ['火尾蜥','普攻伤害','basic',6],['发条鸮','专属技冷却缩减','cool',6],
     ['竹叶团','闪避冷却缩减','dash',8],['金绒狮','每次打倒敌人回血','drain',2],
     ['夜巡猫','战技伤害','art',10],['云龙崽','对首领伤害','boss',8],
-    ['小铃','合击充能','spirit',6]
+    ['小铃','合击充能','spirit',6],
+    ['绵火羊','专属技伤害','skillDmg',7],['齿羽雀','魔力上限','mp',10]
   ];
-  const NESTS = [[0,1,2],[2,3,4],[3,4,5],[6,7,2],[8,9,4],[10,5,1],[11,9,10],[12,13,0],[14,15,11]];
+  const NESTS = [[0,1],[3,4],[2,5],[6,7],[9,8],[10,17],[11,18],[12,13],[14,15]];
+  const EVOLUTIONS=[
+    ['花境灵兔','春雨','恢复 12% 生命'],
+    ['金栗掌柜','金栗连珠','连射三弹，每弹 24 伤害'],
+    ['逐风信使','风邮','清除身边的敌弹，充能 8 点'],
+    ['青庭玄龟','岛屿守护','获得一次抵挡伤害的护盾'],
+    ['满月彩蛾','月华','恢复 28 魔力'],
+    ['金翼狮鹫','破空爪','重击目标，造成 88 伤害'],
+    ['深海泡皇','泡潮','充满氧气，水泡冲击周围敌人'],
+    ['珍珠海獭','珍珠露','恢复 14 生命，药剂冷却归零'],
+    ['霜华灵狐','冰封','冻结附近小怪，冰爆造成 40 伤害'],
+    ['雪国领航员','暖绒','恢复 8% 生命和 18 魔力'],
+    ['焰尾翼龙','龙息','点燃附近敌人 5 秒'],
+    ['时轮金鸮','拨针','专属技冷却减少 3 秒'],
+    ['听竹侠客','竹旋风','清空闪避冷却，击退附近小怪'],
+    ['炽日雄狮','烈日咆哮','震击周围敌人并回复 8 生命'],
+    ['夜幕星使','星幕','战技冷却归零，回复 18 魔力'],
+    ['游云苍龙','天门雷','轰击目标，对首领造成双倍伤害'],
+    ['风铃天使','铃音回响','合击充能 18 点，回复 6 生命'],
+    ['烁焰角羊','炉心','激发 4 秒烈阳效果，伤害提高 30%'],
+    ['流光蜂鸟','急速发条','连击两次，缩短两种技能冷却 1 秒']
+  ];
+  const EVOLVE_LEVEL=5;
   const TALENTS = [
     ['剑术','弓术','星弹','拳法','普攻每级提高 7% 伤害'],
     ['旋风斩','流星雨','寒潮','烈火连拳','专属技每级提高 9% 伤害'],
@@ -56,10 +86,23 @@
   const threshold=lv=>65+lv*19;
   const points=(r,h)=>r.lv-r.skills[h].reduce((a,b)=>a+b,0);
   const petLevel=pet=>Math.min(10,1+Math.floor(Math.sqrt(pet.bond/4)));
+  const petThreshold=lv=>4*(lv-1)**2;
+  const evolved=pet=>!!pet && petLevel(pet)>=EVOLVE_LEVEL;
+  const petName=pet=>evolved(pet) ? EVOLUTIONS[pet.id][0] : PETS[pet.id][0];
+  const petArt=(id,grown=false,frame=3)=>{
+    if(id===16 && !grown) return ['wings',frame];
+    if(id>=16) return ['pantry',grown ? id-14 : id-17];
+    return [grown?'ascended':'pets',id];
+  };
+  function bond(pet,amount) {
+    const before=petLevel(pet);
+    pet.bond=Math.min(324,pet.bond+amount);
+    return petLevel(pet)-before;
+  }
   const petPower=pet=>Math.round(PETS[pet.id][3]*(1+pet.rank*.24+(petLevel(pet)-1)*.1));
   const petText=pet=>{
     const [,desc,type]=PETS[pet.id];
-    return desc+' +'+petPower(pet)+(['hp','regen','mana','drain'].includes(type)?'':'%');
+    return desc+' +'+petPower(pet)+(['hp','mp','regen','mana','drain'].includes(type)?'':'%');
   };
   const coinValue=item=>8+item.area*3+[0,7,18,36,81][item.rank];
   const oreValue=item=>[1,2,4,7,13][item.rank];
@@ -71,12 +114,21 @@
     return [base,base*2,Math.ceil(base*.42),Math.ceil(base*.3)][item.slot];
   };
   const slotKey=item=>item.slot===0 ? item.job : item.slot+3;
-  const describeGear=(item,refine=0)=>{
-    const a=affixes[item.affix];
-    return [['伤害','生命','魔力','暴击率'][item.slot]+' +'+gearStat(item,refine)+
-      (item.slot===0 || item.slot===3?'%':''),
-      item.rank ? a[1]+' +'+(a[3]*item.rank)+a[2] : ''].filter(Boolean);
+  const secondary=(item,refine=0)=>{
+    const value=gearStat(item,refine);
+    return [0,Math.ceil(value/8),Math.ceil(value*.53),Math.ceil(value*1.65)][item.slot];
   };
+  function gearBonuses(item,refine) {
+    const main=['damage','hp','mp','crit'][item.slot];
+    const extra=['','armor','dash','critDmg'][item.slot];
+    const [,key,amount]=affixes[item.affix];
+    const bonuses={[main]:gearStat(item,refine)};
+    if(extra) bonuses[extra]=secondary(item,refine);
+    if(item.rank) bonuses[key]=(bonuses[key] || 0)+amount*item.rank;
+    return bonuses;
+  }
+  const describeGear=(item,refine=0)=>Object.entries(gearBonuses(item,refine)).map(([key,value])=>
+    gearLabels[key]+(key==='dash'?' −':' +')+value+(key==='hp' || key==='mp'?'':'%'));
 
   function restore(data,records) {
     const v=data || {};
@@ -106,8 +158,9 @@
     const fish=vec(8,i=>num(v.fish?.[i]));
     return {
       lv,xp:lv===MAX_LEVEL?0:num(v.xp,0,threshold(lv)-1),skills,paths:vec(4,h=>lv>=8?num(v.paths?.[h],0,2):0),
-      items:vec(4,i=>num(v.items?.[i],[4,3,1,4][i],999)),gear,worn,serial:Math.max(num(v.serial,0,999999999),0,...ids),
-      refine:vec(4,i=>num(v.refine?.[i],0,10)),ore:num(v.ore),pets,pet:pets[num(v.pet,16,16)]?.id ?? 16,
+      items:vec(ITEMS.length,i=>num(v.items?.[i],[4,3,1,4,2,2,1,1][i],999)),gear,worn,serial:Math.max(num(v.serial,0,999999999),0,...ids),
+      refine:vec(4,i=>num(v.refine?.[i],0,10)),ore:num(v.ore),pets,pet:pets[num(v.pet,16,PETS.length-1)]?.id ?? 16,
+      seen:vec(PETS.length,i=>!!pets[i] || !!v.seen?.[i]),dry:vec(NESTS.length,i=>num(v.dry?.[i],0,2)),
       seed:num(v.seed,0,4294967295) || (Date.now()>>>0) || 17, pity:num(v.pity,0,19),
       quest:I.Quests.restore(v.quest),rift:num(v.rift,0,999),
       post:vec(9,i=>{
@@ -147,7 +200,7 @@
 
   function buy(profile,index,qty=1) {
     const r=profile.rpg;
-    if (!ITEMS[index] || ![1,5,10].includes(qty) || r.items[index]+qty>999) return false;
+    if (!Number.isInteger(index) || !ITEMS[index] || ![1,5,10].includes(qty) || r.items[index]+qty>999) return false;
     const price=ITEMS[index][2]*qty;
     if (profile.coins<price) return false;
     profile.coins-=price;
@@ -163,7 +216,7 @@
     const luck=roll>=1.015 ? 4 : roll>=.925 ? 3 : roll>=.70 ? 2 : roll>=.38 ? 1 : 0;
     const rank=source==='legend' || r.pity>=19 ? 4 : Math.max(luck,boss?2:first?1:0);
     r.pity=rank===4 ? 0 : r.pity+1;
-    const slot=first || random(r)<.42 ? 0 : 1+Math.floor(random(r)*3);
+    const slot=r.serial<4 ? r.serial : random(r)<.36 ? 0 : 1+Math.floor(random(r)*3);
     const item={id:++r.serial,slot,job,rank,area,affix:Math.floor(random(r)*affixes.length),locked:false};
     let recycled=null;
     // Only convert new drops. An existing item may be part of a different build.
@@ -220,9 +273,11 @@
   }
 
   function capture(profile,id,rank) {
+    if(!Number.isInteger(id) || !PETS[id] || id===16 || !Number.isInteger(rank) || !QUALITY[rank]) return null;
     const r=profile.rpg, prev=r.pets[id];
     const pet={id,rank:Math.max(prev?.rank || 0,rank),bond:Math.min(324,prev ? prev.bond+12+rank*4 : 0)};
     r.pets[id]=pet;
+    r.seen[id]=true;
     I.Quests.track(profile,'catch');
     return pet;
   }
@@ -231,23 +286,26 @@
     const skill=r.skills[h], pet=r.pets[r.pet], k=PETS[pet.id][2];
     const s={pet,skill,path:r.paths[h],hp:(r.lv-1)*3+skill[4]*8,damage:(r.lv-1)*2,mp:skill[4]*4,
       crit:skill[3]*2,money:0,spirit:skill[6]*8,dash:skill[7]*5,armor:0,cool:skill[5]*4,
-      regen:0,xp:0,mana:0,air:0,potion:0,critDmg:0,basic:0,basicCrit:0,drain:0,art:0,boss:0};
+      regen:0,xp:0,mana:0,air:0,potion:0,critDmg:0,basic:0,basicCrit:0,drain:0,art:0,boss:0,skillDmg:0};
     s[k]+=petPower(pet);
     for(const g of r.gear) {
       if (r.worn[slotKey(g)]!==g.id || (g.slot===0 && g.job!==h)) continue;
-      s[['damage','hp','mp','crit'][g.slot]]+=gearStat(g,r.refine[g.slot]);
-      s[['damage','money','crit','mp','spirit','hp','dash','armor'][g.affix]]+=affixes[g.affix][3]*g.rank;
+      for(const [key,value] of Object.entries(gearBonuses(g,r.refine[g.slot]))) s[key]+=value;
     }
+    s.armor=Math.min(55,s.armor);
+    s.dash=Math.min(68,s.dash);
     return s;
   }
 
-  function encounter(r,area,index) {
+  function encounter(r,area,part,guarantee=false) {
     const nests=NESTS[area];
-    const id=nests[index===0 ? Math.floor(random(r)*2) : Math.floor(random(r)*nests.length)];
+    if(!guarantee && random(r)>=.32+part*.045) return null;
+    const id=nests[Number(random(r)<.28+part*.09)];
     const v=random(r);
     return {id,rank:v<.035 ? 4 : v<.13 ? 3 : v<.35 ? 2 : v<.69 ? 1 : 0};
   }
   I.RPG={QUALITY,ITEMS,SLOTS,WEAPONS,PETS,NESTS,TALENTS,PATHS,MAX_LEVEL,BAG_SIZE,EXTRA_SLOTS,spares,salvageAll,
+    itemArt,secondary,EVOLUTIONS,EVOLVE_LEVEL,petArt,petName,petThreshold,evolved,bond,
     restore,random,threshold,points,petLevel,petPower,petText,coinValue,oreValue,iconOf,
     gearName,gearStat,slotKey,describeGear,experience,learn,buy,gearDrop,equip,dispose,smith,capture,stats,encounter};
 })();

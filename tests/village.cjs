@@ -103,7 +103,9 @@ async function campaign(browser) {
     await back();await back();await wait('town');
     await locate(5);await click('accept','p5');await back();
     await locate(18);await click('service','cook');await inspect('stall','cook');
-    await click('craft',0);
+    const soups=(await saved()).rpg.items[6];
+    await click('craft',6);
+    assert.equal((await saved()).rpg.items[6],soups+2);
     assert.deepEqual((await saved()).rpg.fish,Array(8).fill(0));
     assert.ok((await saved()).rpg.fishSeen.some(Boolean));
     await back();await back();await locate(5);
@@ -119,12 +121,16 @@ async function campaign(browser) {
     await walkTo(4);await inspect('town','academy');await key('f'); await wait('dialogue');
     await click('service','rift');await inspect('stall','rift');await back();await back();
     await click('map');await inspect('map','chart');
-    await click('chapter',3);await inspect('map','last');await click('chapter',0);
+    await click('chapter',8);await inspect('map','last');await click('chapter',0);
+    // Use a known meadow encounter, independent of the random village mini-games.
+    await page.evaluate(()=>{window.__game.profile.rpg.seed=19;});
     await click('stage',0);await click('hero',2);await inspect('select','party');
     await click('start');await wait('play');
     await page.keyboard.down('d');
-    await page.waitForFunction(()=>window.__game.players[0].x>410);
+    await page.waitForFunction(()=>window.__game.nearWild());
     await page.keyboard.up('d');await key('f');await inspect('capture');
+    await click('bait',4);await click('net',7);
+    assert.equal(await page.locator('.catching p b').first().innerText(),'96%');
     await page.waitForFunction(()=>Math.abs(parseFloat(document.getElementById('cursor').style.left)-50)<5);
     await key('f');await wait('play');
     if ((await saved()).rpg.pets.filter(Boolean).length<2) {
@@ -148,6 +154,66 @@ async function campaign(browser) {
     assert.equal(loaded.rpg.skills[0][0],1);
     await page.setViewportSize({width:1024,height:600});
     await click('folio',3);await inspect('folio','compact-skills');
+    // A second, late-game profile exercises full lists and one-time confirmations.
+    await page.evaluate(()=>{
+      const I=window.Isle;
+      const p=I.createProfile({coins:12048,hero:3,rpg:{lv:30,seed:77,ore:245,refine:[9,6,8,7],
+        visits:[true,true,true,true,true],paths:[1,2,1,2],quest:{hearts:Array(20).fill(9)}}});
+      for(const r of p.records) {r.stars=3;r.bells=3;r.time=80;}
+      for(let i=0;i<I.RPG.PETS.length;i++) I.RPG.capture(p,i,i%5);
+      I.RPG.bond(p.rpg.pets[15],64);
+      for(let i=0;i<100;i++) I.RPG.gearDrop(p,i%9,3,i===0 || i>=80?'legend':'foe');
+      const a=p.rpg;
+      I.RPG.equip(a,a.gear[0].id,3);
+      for(let slot=1;slot<4;slot++) I.RPG.equip(a,a.gear.find(g=>g.slot===slot).id,3);
+      a.gear.find(g=>g.rank<2 && !a.worn.includes(g.id)).locked=true;
+      localStorage.setItem(I.SAVE_KEY,I.serializeProfile(p));
+    });
+    await page.reload();
+    await page.evaluate(()=>{
+      const begin=Isle.Renderer.prototype.begin;
+      Isle.Renderer.prototype.begin=function(g){window.__game=g;begin.call(this,g);};
+    });
+    await click('village');await wait('town');
+    await click('folio',0);await inspect('folio','full-pack');
+    assert.equal(await page.locator('.gear-stats b').count(),6);
+    assert.equal(await page.locator('[data-action="inspect"]').count(),100);
+    await click('inspect',100);await click('recycle',100);await inspect('confirmGear','rare');
+    await back();assert.equal((await saved()).rpg.gear.length,100);
+    await click('recycle',100);await click('confirmGear',100);
+    assert.equal((await saved()).rpg.gear.length,99);
+    const oldBag=(await saved()).rpg;
+    const keep=oldBag.gear.filter(g=>g.locked || oldBag.worn.includes(g.id) || g.rank>=2);
+    await click('clean');await inspect('clean','batch');await click('salvageAll');
+    assert.deepEqual((await saved()).rpg.gear,keep);
+    await click('folio',2);await click('lookPet',15);await click('partner',15);
+    await inspect('folio','full-pets');assert.equal((await saved()).rpg.pet,15);
+    assert.equal(await page.locator('.pet-forms .active b').innerText(),'游云苍龙');
+    await click('folio',3);await click('path',1);await click('learn',2);
+    assert.equal((await saved()).rpg.paths[3],1);
+    await click('lookHero',2);await inspect('folio','full-talents');await click('path',2);
+    assert.equal((await saved()).rpg.paths[2],2);
+    await back();await wait('town');
+    const registry=[];
+    for(let i=0;i<5;i++) {
+      await walkTo(i);
+      for(const [id,x,y] of await posts()) registry[id]=[id,x,y];
+    }
+    for(let id=0;id<20;id++) {
+      await locate(id);
+      const target=await page.evaluate(id=>{
+        const g=window.__game,n=g.npcs.find(x=>x.id===id);
+        return {at:[n.id,n.x,n.y],near:g.near()?.id,owner:Isle.Quests.FOLKS[id][0]};
+      },id);
+      assert.deepEqual(target.at,registry[id]);
+      assert.equal(target.near,id);
+      assert.equal(await page.locator('.speaker strong').innerText(),target.owner);
+      if(id===6) {
+        await click('service','forge');await inspect('stall','forge');await click('smith',0);
+        assert.equal((await saved()).rpg.refine[0],10);await back();
+      }
+      await back();await wait('town');
+    }
     assert.deepEqual(errors,[]);
     assert.deepEqual(overflow,[]);
     console.log('Village and journey checks passed');

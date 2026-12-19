@@ -58,7 +58,11 @@ if(require.main===module) {
     const profile=I.createProfile();
     for(let i=0;i<9;i++) {
       assert.equal(I.Post.unlocked(profile,i),i===0);
-      if(i) profile.records[I.Post.firstStage[i]-1].stars=1;
+      if(i) {
+        for(const record of profile.records.slice(0,I.Post.firstStage[i])) record.stars=1;
+        assert.equal(I.Post.unlocked(profile,i),false);
+        profile.rpg.lv=I.REGIONS[i].level;
+      }
       assert.equal(I.Post.unlocked(profile,i),true);
     }
     const g=new I.Courier({profile,route:0});

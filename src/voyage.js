@@ -12,8 +12,7 @@
     ['风暴','脚下会出现落雷'],['铁甲','敌人生命提高 25%'],['回潮','水位持续涨落'],
     ['易伤','敌人攻击提高 22%'],['浮空','重力减轻，跳得更高']
   ];
-  const ghosts=['king','moth','dragon','shell','bear','golem','owl','panda','void'];
-  const cards=['sprout','pig','bee','knight','shroom','crab','cub','newt','drone','tanuki','wisp'];
+  const ghosts=I.REGIONS.map(region=>region.boss);
 
   class Voyage extends Adventure {
     constructor({profile,hero=profile.hero,stage=0,difficulty=profile.prefs.difficulty,rift=0}) {
@@ -32,11 +31,15 @@
       this.relayFail=false;
       this.boosts=[];
       this.wild=[];
+      this.petCD=240;
+      this.bread=0;
       this.heat=0;
       this.water=0;
       this.air=420;
       this.dirty=true;
       this.rift=rift;
+      // Story bosses face improving gear and talents. Trials have a fixed loadout and rifts scale by layer.
+      if(!rift) this.bossScale=1.7+this.level.area*.12;
       this.sync(true);
       if (rift) this.initRift();
       else this.setLandmarks();
@@ -62,9 +65,10 @@
       p.maxHp=hp; p.maxMp=mp;
       p.power=1+this.upgrades.power*.08+s.damage/100;
       this.pet.id=s.pet.id;
+      this.pet.grown=RPG.evolved(s.pet);
       this.pet.damage=10+3*s.pet.rank+RPG.petLevel(s.pet);
       this.maxAir=Math.round(420*(1+s.air/100));
-      if (full) this.air=this.maxAir;
+      this.air=full ? this.maxAir : Math.min(this.air,this.maxAir);
     }
 
     setLandmarks() {
@@ -74,12 +78,15 @@
         item.x>=p.x && item.x<=p.x+p.w && Math.abs(item.y-p.y)<110));
       const hidden=picks[Math.floor(picks.length*.62)] || ledges[0];
       this.page={x:hidden.x+hidden.w*.5,y:hidden.y-57,taken:this.r.lore[this.stage]};
-      // Every island has wild companions. The first one is visible before the first jump.
-      for (const [i,f] of [0,.41,.71].entries()) {
-        const segment=ground[Math.floor((ground.length-1)*f)];
-        const x=i ? segment[0]+segment[2]*.31 : 496;
-        const wild=RPG.encounter(this.r,area,i);
-        this.wild.push({...wild,x,y:this.floor(x).y-28,miss:0,taken:false});
+      // Three independent rolls, with a safety net after two completed empty voyages in this region.
+      const part=this.stage-I.REGIONS[area].first;
+      for (const [i,f] of [0,.39,.77].entries()) {
+        const wild=RPG.encounter(this.r,area,part,i===2 && !this.wild.length && this.r.dry[area]===2);
+        if(!wild) continue;
+        const [start,,width]=ground[Math.floor((ground.length-1)*f)];
+        let x=i ? start+width*(.26+random(this.r)*.44) : 460+random(this.r)*72;
+        if(this.springs.some(s=>Math.abs(s.x-x)<80)) x+=104;
+        this.wild.push({...wild,x,y:this.floor(x).y-28,miss:0,taken:false,fed:false});
       }
       if(!markers) return;
       if(mode==='rescue' || mode==='siege' || mode==='relay') {
@@ -126,9 +133,12 @@
       this.heal(p,18);
       const count=this.round===3?1:this.round+3;
       for(let i=0;i<count;i++) {
-        const kind=count===1?ghosts[(this.rift-1)%ghosts.length]:cards[Math.floor(random(r)*cards.length)];
+        const local=I.REGIONS[this.level.area].species;
+        const family=local[Math.floor(random(r)*local.length)];
+        const kind=count===1?ghosts[(this.rift-1)%ghosts.length]:
+          this.round===2 && i%2===0 ? I.MONSTERS[family].adult : family;
         const e=this.spawn(kind,this.arenaX+(count===1?913:495+i*154),this.endY,true);
-        const mult=(count===1 ? (2150+this.rift*220)/e.def.hp : 1.15+this.rift*.12)*(rule===1?1.25:1);
+        const mult=(count===1 ? (1850+this.rift*970)/e.def.hp : 1.15+this.rift*.12)*(rule===1?1.25:1);
         e.hp=e.maxHp=Math.ceil(e.hp*mult);
         e.power=Math.ceil(e.power*(1+this.rift*.045)*(rule===3?1.22:1));
         if (count===1) this.boss=e;
@@ -185,11 +195,77 @@
       this.r.kills[e.kind]++;
       this.track('kill');
       if(this.stats.drain) this.heal(p,this.stats.drain);
-      this.award(e.def.boss ? 46+this.stage*3 : 5+Math.floor(this.stage*.6));
-      if (e.def.boss || !this.r.serial || random(this.r)<.12) this.drop(e.x,e.y,e.def.boss?'boss':'foe');
+      this.award(e.def.boss ? 46+this.stage*3 : (e.def.mature?9:5)+Math.floor(this.stage*.6));
+      if (e.def.boss || !this.r.serial || random(this.r)<(e.def.mature?.19:.12)) this.drop(e.x,e.y,e.def.boss?'boss':'foe');
       if(e.def.boss) this.r.ore+=3+this.level.area;
-      const pet=this.stats.pet;
-      pet.bond=Math.min(324,pet.bond+1);
+      this.trainPet(e.def.boss ? 6 : e.def.mature ? 2 : 1);
+    }
+    trainPet(points) {
+      const buddy=this.stats.pet, old=RPG.evolved(buddy);
+      if(!RPG.bond(buddy,points)) return;
+      this.sync();
+      this.emit('glow',this.pet.x,this.pet.y);
+      if(!old && this.pet.grown) {
+        this.petCD=30;
+        this.evolution=RPG.petName(buddy);
+        this.emit('evolve',this.pet.x,this.pet.y,{text:this.evolution+' · 领悟'+RPG.EVOLUTIONS[buddy.id][1]});
+      } else {
+        this.emit('bonus',this.pet.x,this.pet.y,{text:RPG.petName(buddy)+' Lv.'+RPG.petLevel(buddy)});
+      }
+    }
+    companionSkill(p) {
+      if(this.petCD) this.petCD--;
+      if(!this.pet.grown || this.petCD || !p.hp) return;
+      const target=this.nearest(p.x,p.y,this.enemies.filter(e=>!e.crystal));
+      if(!target || Math.hypot(target.x-p.x,target.y-p.y)>455) return;
+      const {x,y,id}=this.pet;
+      const mana=n=>{p.mp=Math.min(p.maxMp,p.mp+n);};
+      const burst=(damage,radius)=>this.blast(p,p.x,p.y-70,radius,206,damage,'pet');
+      const volley=(count,damage)=>{
+        for(let i=0;i<count;i++) this.shots.push({type:'spark',x,y:y-i*31,owner:p,target,
+          time:88,damage,size:16,victims:new Set()});
+      };
+      const nearby=this.enemies.filter(e=>e.hp && !e.crystal && Math.hypot(e.x-p.x,e.y-p.y)<325);
+      switch(id) {
+        case 0: if(p.hp===p.maxHp) return; this.heal(p,Math.ceil(p.maxHp*.12));break;
+        case 1: volley(3,24);break;
+        case 2:
+          this.shots=this.shots.filter(s=>s.owner || Math.hypot(s.x-p.x,s.y-p.y+52)>285);
+          this.charge(p,8);break;
+        case 3: if(p.petGuard) return; p.petGuard=true;break;
+        case 4: if(p.mp===p.maxMp) return; mana(28);break;
+        case 5: volley(1,88);break;
+        case 6: this.air=this.maxAir;burst(54,383);break;
+        case 7: if(!p.potionCD && p.hp===p.maxHp) return; this.heal(p,14);p.potionCD=0;break;
+        case 8:
+          if(!nearby.length) return;
+          for(const e of nearby) if(!e.def.boss) e.stagger=Math.max(e.stagger,78);
+          burst(40,325); this.emit('frozen',p.x,p.y-52); break;
+        case 9:
+          if(p.hp===p.maxHp && p.mp===p.maxMp) return;
+          this.heal(p,Math.ceil(p.maxHp*.08));mana(18);break;
+        case 10:
+          if(!nearby.length) return;
+          for(const e of nearby) { e.burner=p; e.burn=300; }
+          break;
+        case 11: if(!p.skillCD) return; p.skillCD=Math.max(0,p.skillCD-180);break;
+        case 12:
+          p.dashCD=0;
+          for(const e of nearby) if(!e.def.boss) {
+            e.stagger=Math.max(e.stagger,28);
+            e.x=clamp(e.x+(e.x>=p.x?76:-76),e.ground.x+30,e.ground.x+e.ground.w-30);
+          }
+          burst(40,360);break;
+        case 13: if(!nearby.length) return; burst(51,325);this.heal(p,8);break;
+        case 14: if(!p.techCD) return;p.techCD=0;mana(18);break;
+        case 15: volley(1,target.def.boss?136:68);this.emit('starfall',target.x,target.y);break;
+        case 16: if(p.ult || p.energy>=100 && p.hp===p.maxHp) return;this.charge(p,18);this.heal(p,6);break;
+        case 17: if(p.fury) return;p.fury=240;break;
+        case 18: volley(2,24);p.skillCD=Math.max(0,p.skillCD-60);p.techCD=Math.max(0,p.techCD-60);break;
+      }
+      this.petCD=600;
+      this.pet.happy=47;
+      this.emit('petSkill',x,y,{text:RPG.EVOLUTIONS[id][1],id});
     }
     rewardItem(o) {
       if (o.kind==='bell') { this.track('bell'); this.award(10); }
@@ -210,8 +286,13 @@
     }
     settle(first) {
       this.track('clear');
+      this.trainPet(6);
+      if(!this.rift) {
+        const a=this.level.area;
+        this.r.dry[a]=this.wild.length ? 0 : Math.min(2,this.r.dry[a]+1);
+      }
       this.award((first?83:36)+this.stage*4);
-      if(first && !this.rift && this.stage>0 && this.stage%3===2) this.r.ore+=4;
+      if(first && !this.rift && this.level.boss) this.r.ore+=4;
       if(this.rift) {
         this.r.rift=Math.max(this.r.rift,this.rift);
         this.r.ore+=8;
@@ -219,21 +300,27 @@
       }
     }
     result() {
+      if(this.payout) return this.payout;
       const base=super.result();
-      return {...base,reward:Math.ceil((base.reward+(this.rift ? 95 : 0))*(1+this.stats.money/100))};
+      const result={...base,reward:Math.ceil((base.reward+(this.rift ? 95 : 0))*(1+this.stats.money/100))};
+      if(this.status==='clear') this.payout=result;
+      return result;
     }
     use(i) {
       const p=this.players[0];
-      if (p.potionCD || !this.r.items[i] || !p.hp || i<0 || i>2) return false;
-      if (i===0 && p.hp>=p.maxHp || i===1 && p.mp>=p.maxMp || i===2 && p.fury) return false;
+      if (this.status!=='play' || p.potionCD || !this.r.items[i] || !p.hp || ![0,1,2,5,6].includes(i)) return false;
+      if ((i===0 || i===5) && p.hp>=p.maxHp || i===1 && p.mp>=p.maxMp || i===2 && p.fury ||
+          i===5 && this.bread || i===6 && p.hp>=p.maxHp && p.mp>=p.maxMp) return false;
       if (i===0) this.heal(p,Math.round(p.maxHp*(.4+this.stats.potion/100)));
       if (i===1) p.mp=Math.min(p.maxMp,p.mp+55);
       if (i===2) p.fury=1200;
+      if (i===5) this.bread=360;
+      if (i===6) { this.heal(p,Math.ceil(p.maxHp*.3)); p.mp=Math.min(p.maxMp,p.mp+30); }
       p.potionCD=120;
       this.r.items[i]--;
       this.dirty=true;
       this.emit('heart',p.x,p.y-62);
-      this.announce(['生命恢复','魔力恢复','伤害 +30%'][i]);
+      this.announce(['生命恢复','魔力恢复','伤害 +30%',null,null,'麦香包 · 持续恢复','鱼汤 · 生命和魔力恢复'][i]);
       return true;
     }
 
@@ -244,25 +331,43 @@
     beginCatch() {
       const pet=this.nearWild();
       if (!pet || this.status!=='play') return false;
-      if (!this.r.items[3]) { this.announce('星砂网用完了 · 蜂蜜集市有售'); return false; }
+      if (!this.r.items[3] && !this.r.items[7]) { this.announce('捕捉网用完了 · 蜂蜜集市有售'); return false; }
+      this.net=this.r.items[3] ? 3 : 7;
       this.target=pet; this.status='capture';
       return true;
     }
+    bait() {
+      if(this.status!=='capture' || !this.target || this.target.fed || !this.r.items[4]) return false;
+      this.r.items[4]--; this.target.fed=true; this.dirty=true;
+      return true;
+    }
+    catchChance() {
+      const w=this.target;
+      return Math.min(96,78-w.rank*12+w.miss*7+(w.fed?17:0)+(this.net===7?22:0));
+    }
     catchWidth() {
-      return Math.min(.5,.22-.026*this.target.rank+this.target.miss*.1);
+      return Math.min(.42,.22-.023*this.target.rank+this.target.miss*.044+(this.net===7?.057:0));
     }
     throwNet(position) {
       const pet=this.target;
-      if(this.status!=='capture' || !pet || !this.r.items[3] || !Number.isFinite(position)) return false;
-      const success=Math.abs(position-.5)<=this.catchWidth();
-      this.r.items[3]--; this.dirty=true;
+      if(this.status!=='capture' || !pet || ![3,7].includes(this.net) || !this.r.items[this.net] ||
+          !Number.isFinite(position) || position<0 || position>1) return false;
+      const hit=Math.abs(position-.5)<=this.catchWidth();
+      const success=hit && random(this.r)*100<this.catchChance();
+      this.r.items[this.net]--; this.dirty=true;
       if (success) {
         const owned=this.r.pets[pet.id];
-        RPG.capture(this.profile,pet.id,pet.rank);
+        const buddy=RPG.capture(this.profile,pet.id,pet.rank);
+        if(this.r.pet===pet.id) this.sync();
         pet.taken=true;
-        this.announce((owned?'羁绊加深 · ':'新伙伴 · ')+RPG.PETS[pet.id][0],QUALITY[pet.rank].color);
+        const grew=owned && !RPG.evolved(owned) && RPG.evolved(buddy);
+        this.announce((grew?'伙伴进化 · ':owned?'羁绊加深 · ':'新伙伴 · ')+RPG.petName(buddy),QUALITY[pet.rank].color);
         this.emit('glow',pet.x,pet.y);
-      } else { pet.miss++; this.announce('差一点！下次捕捉范围更大。'); }
+      } else {
+        pet.miss++;
+        if(pet.miss===3) { pet.taken=true;this.announce('伙伴溜走了 · 下次再见'); }
+        else this.announce((hit?'它挣脱了':'没套中')+' · 还可尝试 '+(3-pet.miss)+' 次，绿区扩大');
+      }
       this.status='play'; this.target=null;
       return success;
     }
@@ -297,7 +402,8 @@
             group.push(crystal);
             this.announce('击碎水晶，解救伙伴');
           } else {
-            for (const [i,kind] of (this.stage===13?['newt','knight','pig']:['tanuki','drone','cub']).entries()) {
+            const [a,b]=I.REGIONS[this.level.area].species;
+            for (const [i,kind] of [a,b,I.MONSTERS[a].adult].entries()) {
               const base=this.floor(x);
               group.push(this.spawn(kind,clamp(x+140*i-119,base.x+47,base.x+base.w-47)));
             }
@@ -321,6 +427,10 @@
     explore() {
       const p=this.players[0];
       if(!this.arena) {
+        for(const w of this.wild) if(!w.taken && !this.r.seen[w.id] && Math.abs(w.x-p.x)<417) {
+          this.r.seen[w.id]=true;
+          this.dirty=true;
+        }
         this.progressLocks(p);
         const o=this.page;
         if(o && !o.taken && Math.hypot(o.x-p.x,o.y-p.y+48)<75) {
@@ -378,6 +488,8 @@
       }
       if(this.stats.regen && !(this.tick%480)) this.heal(p,this.stats.regen);
       if(this.stats.mana && !(this.tick%360)) p.mp=Math.min(p.maxMp,p.mp+this.stats.mana);
+      if(this.bread && --this.bread%60===0) this.heal(p,5);
+      this.companionSkill(p);
       if (this.tick%600===0 && Quests.refresh(this.profile)) this.dirty=true;
       const from=this.events.length;
       this.environment(p);
@@ -392,6 +504,7 @@
       if (this.rift || this.status!=='defeat') return;
       super.retry();
       this.sync(true);
+      this.bread=0;
       this.heat=0;
       const wall=this.challenge.find(m=>m.started && !m.done);
       if (wall && this.players[0].x>wall.x+174) {

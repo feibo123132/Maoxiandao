@@ -116,6 +116,7 @@ function campaign(hero,mode,options={}) {
   const results=[];
   for(let stage=0;stage<24;stage++) {
     if(!options.bare) provision(p);
+    assert.ok(I.canEnter(p,stage),I.entry(p,stage).reason);
     const g=new I.Voyage({profile:p,stage});
     g.huntPage=!!options.pages;
     const record=run(g,stage+1===options.trace);
@@ -126,7 +127,8 @@ function campaign(hero,mode,options={}) {
   if(options.rifts) {
     for(let r=1;r<=9;r++) {
       provision(p);
-      const g=new I.Voyage({profile:p,stage:[1,3,5,8,11,14,17,20,23][r-1],rift:r});
+      assert.ok(I.canRift(p,r));
+      const g=new I.Voyage({profile:p,stage:I.riftStage(r),rift:r});
       const record=run(g);
       results.push(record);
       if(g.status==='clear') I.bank(p,g);

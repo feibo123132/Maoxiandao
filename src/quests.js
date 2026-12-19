@@ -3,7 +3,7 @@
   const I=globalThis.Isle;
   const DISTRICTS=[
     ['风铃广场','plaza','村长 · 主线 · 琴声'],
-    ['蜂蜜集市','bazaar','药水 · 星砂网 · 锻造'],
+    ['蜂蜜集市','bazaar','餐食 · 药水 · 捕捉网 · 锻造'],
     ['花眠庭院','orchard','宠物 · 采药 · 调制'],
     ['落帆码头','pier','垂钓 · 料理 · 出航'],
     ['月轮星院','academy','职业 · 技能 · 裂隙']
@@ -143,19 +143,20 @@
   function tasks(profile) {
     const q=profile.rpg.quest;
     const list=[];
-    function add(id,owner,group,data,gold,xp,ore=0) {
+    function add(id,owner,group,data,gold,xp,ore=0,prize=null) {
       const [name,type,target,desc,intro,outro]=data, t=q.tasks[id];
       let value=t?.value || 0;
       if(type==='story') value=Number(!!profile.records[target-1]?.stars);
       if(type==='lore' && profile.rpg.lore.some(Boolean)) value=target;
       const total=type==='story'?1:target;
       const status=!t?'offer':t.paid?'paid':value>=total?'ready':'active';
-      list.push({id,owner,group,name,type,desc,intro,outro,total,gold,xp,ore,value,status});
+      list.push({id,owner,group,name,type,desc,intro,outro,total,gold,xp,ore,prize,value,status});
     }
     if(q.chapter<MAIN.length) {
       const [stage,title,intro,outro]=MAIN[q.chapter];
-      add('m'+q.chapter,0,'主线',[title,'story',stage,'通过第 '+stage+' 关「'+I.STAGES[stage-1].name+'」',intro,outro],
-        80+q.chapter*12,80+q.chapter*15,4+q.chapter);
+      const label=I.chapterCode?.(stage-1) || stage;
+      add('m'+q.chapter,0,'主线',[title,'story',stage,'通过 '+label+'「'+I.STAGES[stage-1].name+'」',intro,outro],
+        90+q.chapter*15,85+q.chapter*15,4+q.chapter,[3,2]);
     }
     let seed=(q.day^Math.imul(q.salt,7919))>>>0;
     function draw(pool) {
@@ -163,10 +164,17 @@
       return pool.splice(seed%pool.length,1)[0];
     }
     const pool=DAILY.slice();
-    for(let i=0;i<3;i++) add('d'+i,0,'日常',draw(pool),55,55,2);
+    for(let i=0;i<3;i++) {
+      const data=draw(pool);
+      const field=['gear','kill','perfect','catch','chest','clear','ult','bell'].includes(data[1]);
+      add('d'+i,0,'日常',data,field?58:36,field?55:35,1,[field?0:5,1]);
+    }
     const people=FOLKS.map((_,i)=>i).slice(1);
-    for(let i=0;i<5;i++) add('v'+i,draw(people),'偶遇',draw(pool),65,50,3);
-    for(let i=1;i<PERSONAL.length;i++) add('p'+i,i,'故事',PERSONAL[i],45,65,2);
+    for(let i=0;i<5;i++) add('v'+i,draw(people),'偶遇',draw(pool),50,45,2,[4,1]);
+    for(let i=1;i<PERSONAL.length;i++) {
+      const difficult=['catch','perfect','kill','tech','clear','chest'].includes(PERSONAL[i][1]);
+      add('p'+i,i,'支线',PERSONAL[i],difficult?95:65,70,3,difficult?[7,1]:[6,1]);
+    }
     return list;
   }
 
@@ -211,9 +219,16 @@
     const reward={...t,levels:I.RPG.experience(r,t.xp)};
     profile.coins+=t.gold;
     r.ore+=t.ore;
+    if(t.prize) {
+      const [index,count]=t.prize;
+      const received=Math.min(999-r.items[index],count);
+      r.items[index]+=received;
+      reward.prize=[index,received];
+      reward.rebate=Math.floor((count-received)*I.RPG.ITEMS[index][2]/2);
+      profile.coins+=reward.rebate;
+    }
     if(t.type==='story') {
       q.chapter++;
-      r.items[3]=Math.min(999,r.items[3]+2);
       if(q.chapter%4===0) {
         const area=I.STAGES[MAIN[q.chapter-1][0]-1].area;
         reward.gear=I.RPG.gearDrop(profile,area,profile.hero,'legend');

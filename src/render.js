@@ -121,8 +121,9 @@
       c.save();
       c.translate(pet.x,pet.y);
       c.scale(pet.dir,1);
-      if (pet.id<16) sprite(c,'pets',pet.id,0,0,0,pet.happy?66:57,.5,.55);
-      else sprite(c,'wings',pet.happy ? 3 : [0,1,2,1][Math.floor(t/6)%4],0,0,0,57,.56,.56);
+      const frame=pet.happy ? 3 : [0,1,2,1][Math.floor(t/6)%4];
+      if(pet.grown) glow(c,0,0,49,pet.happy?'#ffde61':'#8cfff4');
+      sprite(c,...Isle.RPG.petArt(pet.id??16,pet.grown,frame),0,0,0,(pet.happy?66:57)+(pet.grown?9:0),.5,.55);
       c.restore();
       this.hero(c,g.players[0],t);
       this.projectiles(c,g,t);
@@ -281,9 +282,14 @@
     }
 
     telegraph(c,g,t) {
+      if (g.boss) Isle.bossCue(c,g,t);
       for (const z of g.zones) {
+        if(z.timer>z.total) continue;
         const r = z.radius, f = 1-z.timer/z.total;
         c.save(); c.translate(z.x,z.y);
+        if(['hail','rift','lava'].includes(z.kind)) {
+          Isle.dangerCue(c,z,t,f);c.restore();continue;
+        }
         if (z.kind === 'bolt') {
           c.fillStyle = gradient(c,-500,500,'#ff294600','#f71a4d63');
           c.fillRect(-r,-500,r*2,500);
@@ -360,7 +366,10 @@
       if (warn) c.translate(-3+Math.sin(t*2)*2,0);
       sprite(c,sheet,index,0,0,ww,hh);
       c.restore();
-      if (!boss && e.hp<e.maxHp) bar(c,e.x-31,y-hh-14,62,9,e.hp/e.maxHp,['#ff9170','#f23843']);
+      if (e.def.mature) {
+        bar(c,e.x-43,y-hh-17,86,11,e.hp/e.maxHp,['#ffcd49','#e3481a']);
+        ink(c,'◆',e.x-44,y-hh-12,15,'#ffce55','#713508',3);
+      } else if (!boss && e.hp<e.maxHp) bar(c,e.x-31,y-hh-14,62,9,e.hp/e.maxHp,['#ff9170','#f23843']);
       if (warn) {
         const top = y-hh-(boss ? 27 : 32);
         disk(c,e.x,top,17,'#882021');
@@ -395,7 +404,7 @@
         shadow(c,p.x,onGround.y,Math.max(13,36-(onGround.y-p.y)*.06));
       }
       if (p.energy>=100) glow(c,p.x,p.y-50,86+Math.sin(t*.1)*8,'#fff99484');
-      if (p.ward || p.guard) {
+      if (p.ward || p.guard || p.petGuard) {
         const r = 67+Math.sin(t*.075)*2;
         const sheen = c.createRadialGradient(p.x,p.y-54,32,p.x,p.y-54,r);
         sheen.addColorStop(0,'#8cf8ff00'); sheen.addColorStop(.83,'#82f8ff22'); sheen.addColorStop(1,'#97ffff9c');
@@ -435,7 +444,7 @@
         c.save();
         c.translate(s.x,s.y);
         c.rotate(Math.atan2(s.vy,s.vx));
-        if (['blade','wind','ice','nova','meteor','leaf','snow','cog','lance'].includes(s.type)) {
+        if (['blade','wind','ice','nova','meteor','leaf','snow','cog','lance','bubble','acorn'].includes(s.type)) {
           Isle.paintShot(c,s,t);
         } else if (s.type === 'star') {
           const trail = c.createLinearGradient(-221,0,0,0);
@@ -534,16 +543,22 @@
             this.shake = e.boss ? 12 : 3;
             scatter(e.boss ? 72 : 16,['#ffffff','#fff3b0','#ffc444'],e.boss?13:6);
             fx(24); break;
+          case 'hail': case 'rift': case 'lava':
+            fx(19);scatter(8,e.type==='lava'?['#ff941f','#ffef33']:['#c1eaff','#fff'],5);break;
           case 'bolt': case 'starfall': case 'quake': case 'slam':
             this.shake = e.type==='starfall'?3:6;
             scatter(18,['#fff','#ffb846','#78ecff'],6); fx(18); break;
+          case 'evolve':
+            this.toast('伙伴进化 · '+e.text,180,'#fff29d');
+            scatter(50,['#fff4a6','#fff','#8cffee'],7);break;
+          case 'petSkill': fx(65);scatter(17,['#80f5ff','#ffefaa','#fff'],5);break;
           case 'chest': case 'bell': case 'bonus': case 'perfect': case 'ready':
             fx(61); scatter(20,['#fff','#ffec82','#ffa537'],6); break;
           case 'arena':
             this.toast(e.boss ? MONSTERS[e.boss].name+'  ·  '+MONSTERS[e.boss].hint : '击败守卫，打开风门',165);
             break;
           case 'ultimate': fx(58,true); scatter(45,['white','#fff685','#9affee'],9); break;
-          case 'rage': this.toast('首领狂暴  ·  留意连续攻击',110,'#ff9d87'); break;
+          case 'rage': this.toast('二阶段  ·  '+e.text,166,'#ffb2a1'); break;
           case 'round': this.toast('第 '+(e.round+1)+' 战胜利  ·  下一战恢复 25 生命',70); break;
           case 'portal':
             this.toast('风门开启！向右前进',180);
@@ -637,6 +652,7 @@
             sprite(c,m.sheet,id,0,-Math.sin(Math.PI*f)*48,m.w,m.h,.5,.5);
             break;
           }
+          case 'hail': case 'rift': case 'lava': Isle.dangerFx(c,e,f); break;
           case 'starfall': case 'bolt': {
             const friendly = e.type==='starfall';
             c.globalAlpha = fade;
@@ -659,6 +675,9 @@
               sparkle(c,Math.cos(a)*(60+f*320),Math.sin(a)*(60+f*320),15,'#fff');
             }
             ring(c,0,0,65+f*300,'#fff6c5',7*fade); break;
+          case 'petSkill':
+            ring(c,0,0,62*Math.sqrt(f),'#fff5b9',6*fade);
+            ink(c,e.text,0,-39-45*f,22,'#87fff3','#233254',5);break;
           default: {
             const labels = {bell:'风铃  '+e.count+' / 3',chest:'金币 +20',perfect:'完美闪避',ready:'合击就绪',bonus:e.text};
             ink(c,labels[e.type],0,-38-62*f,23,'#ffef7f','#66310c',5);
@@ -710,8 +729,7 @@
       if(p.hero>=2) sprite(c,'duo',p.hero-2,-207+f*24,190,310,310);
       else c.drawImage(images.heroes,...portrait,-331+f*24,-84,291,220);
       c.restore();
-      if(g.pet.id<16) sprite(c,'pets',g.pet.id,251-f*23,3,157,0,.5,.5);
-      else sprite(c,'wings',3,251-f*23,3,157,0,.5,.5);
+      sprite(c,...Isle.RPG.petArt(g.pet.id??16,g.pet.grown),251-f*23,3,157,0,.5,.5);
       ink(c,'风 铃 共 鸣',56,4,42,'#fff4a6','#321a50',9);
       for (let j=0;j<11;j++) sparkle(c,j*57-318,j%2?70:-71,4+Math.sin(9*f+j)*4,'#fff');
       c.restore();
@@ -754,8 +772,12 @@
         ink(c,'准备下一战',640,53,28,gold,dark,4);
       } else if (g.boss?.hp>0) {
         const e = g.boss;
-        ink(c,e.def.name,640,40,23,'#fff9d4',dark,5);
-        bar(c,422,58,436,19,e.hp/e.maxHp,['#ff8a6b','#c11a4c']);
+        ink(c,e.def.name+'  ·  '+(e.phase?'二阶段':'一阶段'),640,36,22,'#fff9d4',dark,5);
+        const signature=Isle.patterns[e.kind][3+e.phase][0];
+        if(e.move===signature && (e.state==='warn'||e.state==='act')) {
+          ink(c,e.def.signature,640,88,17,'#ffe894',dark,4);
+        }
+        bar(c,422,58,436,19,e.hp/e.maxHp,e.phase?['#ff77bd','#a31467']:['#ff8a6b','#c11a4c']);
         ink(c,Math.ceil(e.hp/e.maxHp*100)+'%',640,68,14,'#fff',dark,3);
       } else {
         round(c,524,19,232,57,24,panel,'#ffdf99',2);

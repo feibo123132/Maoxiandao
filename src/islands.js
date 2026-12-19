@@ -12,8 +12,7 @@
     ['星陨','砸向身前约两个身位的范围'],
     ['升龙击','向上跃起，重击身边与空中的敌人']
   ];
-  const CHAPTERS=['风铃初响','潮汐与雪','不眠熔炉','星海归途'];
-  const chapterCode=i=>i<6? (Math.floor(i/2)+1)+'–'+(i%2+1) : (Math.floor((i-6)/3)+4)+'–'+(i%3+1);
+  const chapterCode=i=>(STAGES[i].area+1)+'–'+(i-REGIONS[STAGES[i].area].first+1);
   AREAS.push('reef','frost','forge','brass','bamboo','cosmos');
   const ISLES=['风车丘陵','萤灯密林','鸣雷遗迹','珊瑚海岸','霜雪之国','地心熔炉','发条都城','听风竹境','漫天星海'];
   Object.assign(MONSTERS,{
@@ -44,14 +43,60 @@
     '石柱上被雷劈掉的名字是青竹。他和柯伯曾是搭档。','星海里的路标会慢慢长大，最后变成新的浮岛。',
     '骑士把每封迷路的信收在盔甲里，难怪它那么重。','最后一封信写着，星星可以晚一点回家，灯会一直亮着。'
   ];
-  const regions=[
-    ['crab','bee','shroom','knight','shell'],
-    ['cub','knight','shroom','crab','bear'],
-    ['newt','pig','cub','bee','golem'],
-    ['drone','knight','newt','shroom','owl'],
-    ['tanuki','sprout','bee','drone','panda'],
-    ['wisp','tanuki','knight','drone','void']
-  ];
+  const REGIONS=[
+    [1,'king',['sprout','pig','bee'],'风车转过麦田，红伞菇托你跃上山道。'],
+    [4,'moth',['shroom','fawn'],'绕过荧光蘑菇，在树冠间避开月雷。'],
+    [6,'dragon',['knight','lion'],'残破的浮桥上，听雷声穿过守钟石像。'],
+    [7,'shell',['crab','jelly'],'抓住退潮时机换气，击碎水晶救出伙伴。'],
+    [11,'bear',['cub','snowlet'],'冰道上反向刹车，赶在暴雪前传递灯火。'],
+    [14,'golem',['newt','beetle'],'守住矿灯，靠近蓝晶泉散去熔炉热量。'],
+    [17,'owl',['drone','hare'],'搭乘升降台，错开摆锤，点亮三道时环。'],
+    [20,'panda',['tanuki','crane'],'借风柱连续起跳，守住山门再上竹峰。'],
+    [23,'void',['wisp','whale'],'重力变轻，越过浮岛，打破三座星牢。']
+  ].map(([level,boss,species,landscape],area)=>({
+    area,name:ISLES[area],level,boss,species,landscape,first:area<3 ? area*2 : area*3-3,count:area<3 ? 2 : 3
+  }));
+  Object.assign(MONSTERS,{
+    fawn:{name:'灯芽鹿',sheet:'gale',row:2,hp:67,w:74,h:78,damage:12,speed:119,hint:'低头后短跃，远处射出一盏萤灯。'},
+    lion:{name:'石铃狮',sheet:'glade',row:1,hp:103,w:83,h:75,damage:15,speed:88,hint:'近处震地，远处踏出一道石浪。'},
+    jelly:{name:'琉璃水母',sheet:'lagoon',row:0,hp:72,w:76,h:67,damage:14,speed:75,flying:true,hint:'水泡会向上浮。靠近时小心触手放电。'},
+    snowlet:{name:'霜翎雏',sheet:'lagoon',row:2,hp:76,w:81,h:70,damage:14,speed:108,flying:true,hint:'俯冲后抛出会下坠的冰球。'},
+    beetle:{name:'炭豆甲',sheet:'cinders',row:1,hp:108,w:82,h:68,damage:16,speed:82,hint:'顶角朝前时会猛冲，贴身会震地。'},
+    hare:{name:'发条兔',sheet:'windup',row:0,hp:94,w:73,h:86,damage:16,speed:123,hint:'蹦跳后会射出回转的小齿轮。'},
+    crane:{name:'竹羽雏',sheet:'windup',row:2,hp:83,w:79,h:73,damage:16,speed:112,flying:true,hint:'侧身时掷出风刃，收翅后会俯冲。'},
+    whale:{name:'星沫鲸',sheet:'nebula',row:1,hp:111,w:94,h:77,damage:18,speed:82,flying:true,hint:'星泡浮空，靠近时会向下撞击。'}
+  });
+  // Adults retain their own family identity across combat, the field guide and save files.
+  const adults={
+    sprout:['繁花冻','grove',0,'低头后吐出三枚花籽，跳扑落地还有震波。'],
+    pig:['金鬃獠猪','grove',1,'长牙冲到尽头时会跺地，绕到背后再打。'],
+    shroom:['弦月贤菇','grove',2,'两道月雷会先后落下，第二道偏向身前。'],
+    bee:['金枪胡蜂','gale',0,'五针扇射，俯冲距离更远。'],
+    knight:['苍翎卫长','gale',1,'重拳后飞出双向冲击波。'],
+    fawn:['照林角鹿','glade',0,'鹿角蓄光后冲刺，在原地留下延迟萤雷。'],
+    lion:['鎏金镇狮','glade',2,'狮吼会朝两侧掀起石浪。'],
+    crab:['珊瑚钳将','mantle',0,'挥钳时浪花会折返。越过它后留意身后。'],
+    jelly:['珠冠水母','lagoon',1,'三团气泡先散开再上浮，贴近会连锁放电。'],
+    cub:['冰铠角兽','mantle',1,'连抛三颗雪球，注意两侧的落点。'],
+    snowlet:['霜翼夜枭','cinders',0,'俯冲途中撒下三颗冰雹。'],
+    newt:['熔晶龙蜥','mantle',2,'喷火结束后，脚下会出现延迟喷发。'],
+    beetle:['黑曜角甲','cinders',2,'冲锋的起点和终点会先后喷出岩浆。'],
+    drone:['双炮巡时机','zenith',0,'齿轮从高低两路飞来，随后折返。'],
+    hare:['擒纵机兔','windup',1,'跳到落点后反向射出齿轮。'],
+    tanuki:['赤叶武狸','zenith',1,'双层回旋叶从头顶和腰间穿过。'],
+    crane:['丹顶风鹤','nebula',0,'三片羽刃扫过，拉开距离从缝隙通过。'],
+    wisp:['星冠灵使','zenith',2,'脚下会出现交替的星雷，别仓促折回。'],
+    whale:['巡天巨鲸','nebula',2,'星泡飞过后会分裂，尽快离开泡群。']
+  };
+  for(const region of REGIONS) for(const kind of region.species) {
+    const base=MONSTERS[kind], [name,sheet,row,hint]=adults[kind];
+    base.family=kind;
+    base.area=region.area;
+    base.adult=kind+'Adult';
+    MONSTERS[base.adult]={...base,name,sheet,row,hint,mature:true,
+      w:Math.round(base.w*1.34),h:Math.round(base.h*1.32),speed:Math.round(base.speed*1.12),
+      hp:Math.ceil(base.hp*1.65),damage:Math.ceil(base.damage*1.28)};
+  }
   // Terrain motifs are placed in a fixed order. The upper route holds bells and alternate paths.
   // Width, height, gap, ledges (relative x, rise, width), spring position.
   const land={
@@ -77,7 +122,7 @@
     ['潮珠宫殿','tide','深海王宫会涨潮。打败螯王，带回潮珠。','mkecfnbdhg','258','0230012010'],
     ['霜糖雪道','ice','冰面不容易停下。逆向移动可以快速刹车。','akgdohejba','136','0103021030'],
     ['雪原的灯火','relay','穿过三道灯环，赶在火光熄灭前抵达下一环。','ahbiegdckmf','268','00203102100'],
-    ['极光冰巢','snow','暴雪会落在红圈里，留意白熊的巨掌。','abnlcimgeodh','259','030210020310'],
+    ['极光冰巢','snow','避开冰雹的蓝色落区。暴雪来时，赶往青色避风口。','abnlcimgeodh','259','030210020310'],
     ['火种矿车道','vent','地缝泛红时避开喷发，别在正上方停留。','adgfncehbki','147','02030100210'],
     ['矿灯守夜人','siege','两处矿灯被围，清场后才能继续前进。','mibhoejldgfa','258','012032001230'],
     ['滚烫的心脏','heat','热量会持续积累，靠近蓝晶泉降温。','akcgojfbinehm','369','0310203201010'],
@@ -89,11 +134,11 @@
     ['拳师的茶席','gust','山顶的风更强。青竹宗师会用回旋叶封路。','akfgechbilojdn','37a','01302100231020'],
     ['陨星群岛','float','星海的重力变轻了。在空中调整落点。','ajlebmohgicnkd','159','01320213001020'],
     ['失落的星信','rescue','星信封在三座水晶牢笼里，打破它们。','mifhonbjkgcdehl','37b','020130021032010'],
-    ['最后的归途','eclipse','踏过最后的星桥。蚀星骑士会在半血后唤醒星门。','abknhoefigcdjmlh','26b','0210303210102300']
+    ['最后的归途','eclipse','避开紫色星门。蚀星骑士半血后会逆序回放你的脚步。','abknhoefigcdjmlh','26b','0210303210102300']
   ];
 
   function makeStage([name,mode,line,path,bellsAt,foes],index) {
-    const region=Math.floor(index/3), area=3+region, species=regions[region];
+    const region=Math.floor(index/3), area=3+region, {species,boss}=REGIONS[area];
     const ground=[],shelves=[],bells=[],springs=[],chests=[],enemies=[],hazards=[],markers=[];
     let x=0,camp=0;
     for(let i=0;i<path.length;i++) {
@@ -106,22 +151,35 @@
       if(bellsAt.includes(i.toString(16))) bells.push([high[0]+high[2]/2,high[1]-60]);
       else if(i%3===1 || i===path.length-1) chests.push([high[0]+high[2]/2,high[1]]);
       if(i===Math.floor(path.length/2)) camp=x+91;
-      const kind=species[Number(foes[i])];
+      const kind=species[Number(foes[i])%2];
       enemies.push([kind,Math.round(x+w*(i===0 ? .71 : .57))]);
-      if(i && w>800) enemies.push([species[1+(region+i)%3],x+w-99]);
-      if(i%3===2) enemies.push([species[region%2?0:2],high[0]+high[2]/2,high[1]]);
+      if(i && w>800) enemies.push([species[Number(kind===species[0])],x+w-99]);
+      if(i%3===2) enemies.push([species[(region+i)%2],high[0]+high[2]/2,high[1]]);
       if(i && i%2===1 && ['heat','snow','vent','eclipse','clock'].includes(mode)) hazards.push(x+w*.38);
       markers.push([x+w*.5,y]);
       x+=w+gap;
     }
     ground.push([x,584,1630]);
-    const finish=index%3===2 ? {boss:species[4]} :
-      {finish:[[species[0],580],[species[1],772],[species[2],1085],[species[0],938]]};
+    const finish=index%3===2 ? {boss} :
+      {finish:[[species[0],580],[species[1],772],[species[1],1085],[species[0],938]]};
     const deck=[['swift','guard','thunder'],['luck','ember','frost'],['guard','frost','swift'],
       ['thunder','guard','ember'],['frost','swift','luck'],['thunder','luck','guard']];
     return {name,area,line,ground,shelves,bells,chests,springs,camp,charms:deck[index%6],enemies,
       hazards,markers,mode,...finish};
   }
   STAGES.push(...plans.map(makeStage));
-  Object.assign(I,{TECH,CHAPTERS,ISLES,chapterCode,notes});
+  for(const [index,stage] of STAGES.entries()) {
+    const region=REGIONS[stage.area], part=index-region.first;
+    stage.minLevel=region.level;
+    const populate=(group,guards=false)=>group.map(([original,...at],i)=>{
+      const local=region.species;
+      const kind=local.includes(original) ? original : local[1];
+      const grown=part>0 && (guards ? i===0 || i===2 :
+        stage.boss ? i%3!==1 : i%3===1);
+      return [grown ? MONSTERS[kind].adult : kind,...at];
+    });
+    stage.enemies=populate(stage.enemies);
+    if(stage.finish) stage.finish=populate(stage.finish,true);
+  }
+  Object.assign(I,{TECH,REGIONS,ISLES,chapterCode,notes});
 })();

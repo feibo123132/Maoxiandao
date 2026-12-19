@@ -199,8 +199,8 @@
       }
     }
     c.save(); c.translate(Math.round(g.petX),Math.round(g.petY)); c.scale(g.dir,1);
-    if (pet===16) sprite(c,'wings',[0,1,2,1][Math.floor(t/7)%4],0,0,0,53,.5,.5);
-    else sprite(c,'pets',pet,0,0,0,59,.5,.5);
+    const grown=I.RPG.evolved(g.profile.rpg.pets[pet]);
+    sprite(c,...I.RPG.petArt(pet,grown,[0,1,2,1][Math.floor(t/7)%4]),0,0,0,grown?68:59,.5,.5);
     c.restore();
     shadow(c,g.x,FLOOR,39);
     c.save(); c.translate(Math.round(g.x),Math.round(g.y)); c.scale(g.dir,1);

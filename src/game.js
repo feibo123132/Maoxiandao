@@ -90,12 +90,15 @@
     spawn(kind, x, y, sentry = false) {
       const def = MONSTERS[kind];
       const platform = y ? this.platforms.find(p => p.y === y && x >= p.x && x <= p.x+p.w) : this.floor(x);
-      const scale = (def.boss ? 1 : 1 + this.stage*.075) * this.rule.health;
+      const scale = (def.boss ? this.bossScale || 1 : 1 + this.stage*.075) * this.rule.health;
       const hp = Math.round(def.hp * scale);
-      const anchorY = platform.y - (def.flying ? (def.boss ? 65 : ['bee','drone'].includes(kind) ? 114 : 60) : 0);
+      const anchorY = platform.y - (def.flying ? (def.boss ? 65 :
+        ['bee','drone','snowlet','crane'].includes(def.family || kind) ? 114 : 60) : 0);
+      if (!def.flying) x=clamp(x,platform.x+30,platform.x+platform.w-30);
       const e = {
         kind, def, x, y:anchorY, home:x, anchorY, ground:platform, dir:-1, hp, maxHp:hp,
-        power:Math.round(def.damage * this.rule.damage), state:'idle', timer:0, sentry, mode:0,
+        power:Math.round(def.damage * this.rule.damage*(def.boss && !this.bossScale ? 1 : 1+this.level.area*.033)),
+        state:'idle', timer:0, sentry, mode:0,
         cd:24+Math.floor(this.random()*40), vx:0, vy:0, hit:0, cold:0, burn:0, stagger:0,
         originX:x, originY:anchorY, targetX:0, targetY:0, used:false, touched:new Set(), phase:0
       };
@@ -441,11 +444,26 @@
       const skill=['spin','star','frost','flurry'].includes(kind);
       const tech=['blade','lance','meteor','uppercut'].includes(kind);
       const s=this.stats;
+      if(e.opening) amount*=1.4;
+      if(e.kind==='shell' && e.state==='warn' && e.move==='surf' && (p.x-e.x)*e.dir>0) amount*=.38;
+      if(e.move==='parry' && e.state==='warn' && direct) {
+        if((p.x-e.x)*e.dir>=0) {
+          amount*=.2;
+          if(!e.counter) this.emit('bonus',e.x,e.y-e.def.h,{text:'架势 · 即将反击'});
+          e.counter=true;
+        } else {
+          e.counter=false;
+          e.state='rest'; e.timer=e.duration=76; e.originY=e.y; e.cd=25;
+          e.opening=true;
+          this.emit('bonus',e.x,e.y-e.def.h,{text:'绕背破招 · 伤害 +40%'});
+          amount*=1.4;
+        }
+      }
       const extra=s ? s.crit+(basic ? s.basicCrit : 0) : 0;
       const crit = direct && this.random() < (this.charm==='luck' ? .35 : .09)+extra/100;
       if (basic) p.mp=Math.min(p.maxMp,p.mp+(p.hero===3 ? 4 : 3));
       if (s) {
-        const bonus=basic ? s.basic+7*s.skill[0] : skill ? 9*s.skill[1] : tech ? s.art+10*s.skill[2] : 0;
+        const bonus=basic ? s.basic+7*s.skill[0] : skill ? s.skillDmg+9*s.skill[1] : tech ? s.art+10*s.skill[2] : 0;
         amount*=1+(bonus+(e.def.boss ? s.boss : 0))/100;
       }
       if(p.hero===2 && p.path===1 && e.cold) amount*=1.25;
@@ -484,7 +502,7 @@
         if(e.crystal) { this.emit('glow',e.x,e.y-51); return; }
         this.rewardKill?.(e,p);
         this.kills++;
-        this.coins += e.def.boss ? 25 : 4;
+        this.coins += e.def.boss ? 25+this.level.area*5 : e.def.mature ? 7 : 4;
         this.charge(p,6);
         this.emit('defeat',e.x,e.y-e.def.h*.48,{boss:!!e.def.boss,kind:e.kind});
         if (this.kills%4 === 0 && !e.def.boss) {
@@ -505,8 +523,9 @@
         }
         return;
       }
-      if ((p.ward || p.guard) && !fall) {
+      if ((p.ward || p.guard || p.petGuard) && !fall) {
         if(p.guard) p.guard=false;
+        else if(p.petGuard) p.petGuard=false;
         else p.ward = false;
         p.inv = 78;
         this.pet.happy = 60;
@@ -546,6 +565,17 @@
 
     moveShots() {
       for (const s of this.shots) {
+        if(s.time===s.stopAt) s.frozen=34;
+        if(s.frozen) {
+          s.time--;
+          if(--s.frozen===0 && s.rewind) { s.vx*=-1; s.vy*=-1; }
+          continue;
+        }
+        if(s.time===s.split) {
+          for(const vy of [-3,3]) this.shots.push({...s,split:0,vy,gravity:0,size:12,time:50});
+          s.time=0;
+          continue;
+        }
         if(s.gravity) s.vy+=s.gravity;
         if(s.returnAt===s.time) s.vx*=-1;
         if(s.bounce && (s.x+s.vx<this.arenaX || s.x+s.vx>this.width)) { s.vx*=-1; s.bounce=false; }
@@ -583,21 +613,23 @@
       this.shots = this.shots.filter(s => s.time>0 && s.y<790 && s.y>-200);
     }
 
-    zone(kind,x,y,radius,wait,damage) {
-      this.zones.push({kind,x,y,radius,timer:wait,total:wait,damage});
+    zone(kind,x,y,radius,wait,damage,delay=0) {
+      this.zones.push({kind,x,y,radius,timer:wait,total:wait-delay,damage});
     }
 
     dangers() {
       if (!this.arena) for (const t of this.traps) {
         if (Math.abs(this.camera + 640 - t.x)>750 || --t.cd > 0) continue;
         t.cd = 158;
-        this.zone('bolt',t.x,t.y,55,57,Math.round(15*this.rule.damage));
+        const kind=({vent:'lava',heat:'lava',snow:'hail',eclipse:'rift'})[this.level.mode] || 'bolt';
+        this.zone(kind,t.x,t.y,55,57,Math.round(15*this.rule.damage));
       }
       for (const z of this.zones) {
         if (--z.timer > 0) continue;
         this.emit(z.kind,z.x,z.y,{radius:z.radius});
         for (const p of this.alive) {
-          if (Math.abs(p.x-z.x) < z.radius && (z.kind === 'bolt' || Math.abs(p.y-z.y)<70)) {
+          if (Math.abs(p.x-z.x) <= z.radius && (['bolt','hail','rift'].includes(z.kind) ||
+              Math.abs(p.y-z.y)<(z.kind==='lava' ? 97 : 70))) {
             this.hurtPlayer(p,z.damage,p.x > z.x ? 1 : -1);
           }
         }

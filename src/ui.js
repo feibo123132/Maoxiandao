@@ -38,7 +38,7 @@
   const renderer = new Renderer(canvas,prefs);
   const audio = new Isle.Sound(prefs);
   let game = null, screen = 'title', selectedStage = unlock(profile), selectedHero = profile.hero;
-  let chapter=Math.floor(selectedStage/6),town=null, miniFrame=0, rift=0;
+  let chapter=STAGES[selectedStage].area,town=null, miniFrame=0, rift=0;
   const townUI=$('#town-ui');
   let pendingSave = null;
   let parents = [], activeTab = 0, binding = '', noticeTimer = 0;
@@ -167,7 +167,7 @@
       const best=profile.rpg.post[i], allowed=post.unlocked(profile,i);
       const rank=post.medal(i,best.time);
       const mark=['未投递','铜章','银章','金章'][rank];
-      const label=allowed?mark+(rank?'　'+Isle.stopwatch(best.time):''):'抵达'+Isle.ISLES[i]+'解锁';
+      const label=allowed?mark+(rank?'　'+Isle.stopwatch(best.time):''):'Lv.'+Isle.REGIONS[i].level+' · 解锁'+Isle.ISLES[i];
       return `<button class="map-card" data-action="deliver" data-value="${i}" ${allowed?'':'disabled'}>
         <div class="stage-art ${AREAS[i]}">
           <span>金章 ${gold} 秒</span>${pic('folks',recipient)}<strong>${i+1} · ${name}</strong>
@@ -195,26 +195,54 @@
   }
 
   function mapView() {
-    const current = unlock(profile);
-    const stages = STAGES.map((s,i) => {
-      if (Math.floor(i/6)!==chapter) return '';
-      const r = profile.records[i], locked = i>current;
-      const footer = locked ? `<span>${svg('lock')} 通过上一关解锁</span>` : r.stars ?
-        `<span>${stars(r.stars)}</span><span>${icon(5)}${r.bells}/3</span>` : '<span>等待挑战</span>';
+    const current=unlock(profile), a=profile.rpg;
+    const region=Isle.REGIONS[chapter], boss=MONSTERS[region.boss], gate=Isle.entry(profile,region.first);
+    const regions=Isle.REGIONS.map(({area,name,first,count,level})=>{
+      const won=profile.records.slice(first,first+count).filter(r=>r.stars).length;
+      const open=Isle.canEnter(profile,first);
+      return choose('chapter',area,`<span>${area+1}</span><strong>${name}</strong>
+        <small>Lv.${level}</small>${open ? won===count ? svg('tick') : '<b>'+won+'/'+count+'</b>' : svg('lock')}`,
+        area===chapter,'region-tab'+(open?'':' sealed'));
+    }).join('');
+    const species=region.species.map(kind=>{
+      const m=MONSTERS[kind], final=MONSTERS[m.adult];
+      return `<span title="${m.name} → ${final.name}">${pic(m.sheet,m.row*4)}${pic(final.sheet,final.row*4)}</span>`;
+    }).join('');
+    const buddies=RPG.NESTS[chapter].map(id=>`<button data-action="petPage" data-value="${id}"
+      title="查看伙伴图鉴">${pic(...RPG.petArt(id,RPG.evolved(a.pets[id])))}${RPG.PETS[id][0]}${a.pets[id]?svg('tick'):''}</button>`).join('');
+    const stages=STAGES.map((s,i)=>{
+      if(s.area!==chapter) return '';
+      const r=profile.records[i], access=Isle.entry(profile,i), locked=!access.allowed;
+      const footer=locked ? `<span>${svg('lock')} ${access.xp ? '需 Lv.'+region.level : '先过前关'}</span>` : r.stars ?
+        `<span>${stars(r.stars)}</span><span>${icon(5)}${r.bells}/3</span>` : '<span>开始挑战 '+svg('right')+'</span>';
+      const foe=MONSTERS[s.boss || s.enemies.find(([k])=>MONSTERS[k].mature)?.[0] || s.enemies[0][0]];
       return `<button class="map-card ${i===current?'current':''}" data-action="stage" data-value="${i}"
-        ${locked?'disabled':i===current?'data-default':''} aria-label="${s.name}${locked?' 未解锁':''}">
-        <div class="stage-art ${AREAS[s.area]}"><span>${code(i)}${r.time?' · '+timeText(r.time):''}</span>
-          ${s.boss ? `<canvas data-boss="${s.boss}" width="256" height="212"></canvas>` : ''}
-          <strong>${s.name}</strong>
+        ${locked?'disabled':i===current?'data-default':''} aria-label="${s.name}${locked?' 未解锁':''}" title="${access.reason || s.line}${r.time?'　最快 '+timeText(r.time):''}">
+        <div class="stage-art ${AREAS[s.area]}"><span>${code(i)} · ${s.boss?'首领':i===region.first?'幼态':'成熟态'}</span>
+          ${pic(foe.sheet,foe.row*(foe.boss?3:4))}<strong>${s.name}</strong>
         </div><div class="stage-info">${footer}</div></button>`;
     }).join('');
-    const count = name => profile.records.reduce((sum,r)=>sum+r[name],0);
-    return panel('关卡地图',`<div class="map-summary"><span>${icon(7)}${count('stars')} / 72</span>
-      <span>${icon(5)}${count('bells')} / 72</span>${wallet()}${btn('post',0,'云端邮路','green')}</div>
-      ${tabs(Isle.CHAPTERS,chapter,'chapter')}
-      <div class="map-grid">${stages}</div>
+    const count=name=>profile.records.reduce((sum,r)=>sum+r[name],0);
+    const routeHint=gate.allowed ? region.landscape : gate.reason+
+      (gate.missing>=0 && gate.xp ? '，并升至 Lv.'+region.level : gate.xp ? '。可重玩前区或回村交付委托。' : '');
+    return panel('关卡地图',`<div class="map-summary"><b>Lv.${a.lv}　${a.lv===RPG.MAX_LEVEL?'满级':a.xp+' / '+RPG.threshold(a.lv)+' 经验'}</b>
+      <span>${icon(7)}${count('stars')} / 72</span><span>${icon(5)}${count('bells')} / 72</span>
+      ${wallet()}${btn('post',0,'云端邮路','green')}</div>
+      <div class="atlas-body"><nav class="region-list" aria-label="战斗大区">${regions}</nav>
+        <div class="region-page">
+          <div class="region-panorama stage-art ${AREAS[chapter]}">
+            <div><h3>${region.name} <small>Lv.${region.level} 起</small></h3>
+              <b>${boss.name} · ${boss.signature}</b><p>${boss.hint}</p></div>
+            ${pic(boss.sheet,boss.row*3+2)}
+          </div>
+          <div class="region-info ${gate.allowed?'':'closed'}">${gate.allowed?icon(5):svg('lock')}${routeHint}</div>
+          <div class="natives"><div>当地物种${species}</div><div>专属伙伴${buddies}</div></div>
+          <div class="map-grid">${stages}</div>
+        </div>
+      </div>
       <footer>${btn('village',0,'风铃村','green')}${btn('shop',0,icon(3)+'装备强化')}
-      ${profile.records[5].stars ? btn('trial',0,icon(1)+'首领连战','gold')+btn('toRift',0,'星海裂隙') : ''}
+      ${btn('folio',0,'背包')+btn('folio',2,'伙伴图鉴')}
+      ${Isle.canTrial(profile) ? btn('trial',0,icon(1)+'首领连战','gold')+btn('toRift',0,'星海裂隙') : ''}
       ${profile.records.at(-1).stars?btn('ending',0,'重温结局'):''}</footer>`,'atlas');
   }
 
@@ -251,22 +279,31 @@
   function bookView() {
     const tabs = ['操作指南','冒险诀窍','怪物图鉴','村庄生活'].map((s,i)=>choose('bookTab',i,s,activeTab===i)).join('');
     const tips = [
-      [4,'收集与强化','金币结算后可强化装备。宝箱还能恢复生命，碰到就能打开。'],
-      [5,'精灵搭档','出战伙伴会自动攻击。战斗和拾取风铃可充能，合击时无敌并回复生命。'],
+      [4,'跨区远征','每区需要打通前区并达到最低等级。击败成熟怪、找手记、交付委托都能补经验。'],
+      [5,'精灵搭档','野生伙伴随机出现。绿区收网仍可能挣脱，最多三试。出战伙伴在 5 级时进化并学会绝技。'],
       [9,'完美闪避','迎着攻击闪避，成功时获得 22 点能量，专属技冷却减少约 1 秒。'],
       [13,'营地祝福','每关中途可三选一。本关失败可从营地或首领战重试，保留祝福。'],
       [7,'三星挑战','通关、收齐三枚风铃、全程没有倒下，各得一星。集齐三枚还能抵挡一次攻击。']
     ];
     const villageTips=[
       [5,'风铃广场','找村长接主线与日常，跟邮差跑邮路。好感达到 4 点可读回信和收礼物。'],
-      [4,'蜂蜜集市','药剂师售卖三种药水和星砂网。铁匠提供装备栏位锻造，换装后保留。'],
+      [4,'蜂蜜集市','能买到药水、食物、莓果和两种捕捉网。铁匠锻造装备栏位，换装后仍保留。'],
       [13,'花眠庭院','采集晨露草调制药水。在战场靠近野生伙伴后收网，重复捕获可增加羁绊。'],
       [9,'落帆码头','跟岩叔钓鱼、向小芹学做鱼汤。可自由重访已解锁的岛屿。'],
       [7,'月轮星院','四职业共享等级，每级各得一点技能点。8 级可转职，第六关后可挑战裂隙。']
     ];
     if(activeTab===3) tips.splice(0,tips.length,...villageTips);
-    const monsters = Object.entries(MONSTERS).map(([kind,m])=>
-      `<div class="beast"><canvas data-boss="${kind}" width="176" height="152"></canvas><div><h3>${m.name}</h3><p>${m.hint}</p></div></div>`).join('');
+    const monsters=Isle.REGIONS.map(region=>{
+      const boss=MONSTERS[region.boss];
+      return `<div class="region-guide">${pic(boss.sheet,boss.row*3)}
+        <div><h3>${region.name} · Lv.${region.level}　${boss.name} · ${boss.signature}</h3>
+          <p>${boss.hint}　二阶段 · ${boss.second}</p></div></div>`+
+        region.species.flatMap(family=>[family,MONSTERS[family].adult]).map(kind=>{
+          const m=MONSTERS[kind];
+          return `<div class="beast"><canvas data-boss="${kind}" width="176" height="152"></canvas>
+          <div><h3>${m.name}　<small>${m.mature?'成熟态':'幼态'} · 基础生命 ${m.hp}</small></h3><p>${m.hint}</p></div></div>`;
+        }).join('');
+    }).join('');
     const body = activeTab===0 ? overview() : activeTab!==2 ?
       `<div class="tips">${tips.map(([i,title,desc])=>`<div>${icon(i)}<div><h3>${title}</h3><p>${desc}</p></div></div>`).join('')}</div>` : `<div class="bestiary">${monsters}</div>`;
     return panel('冒险手册',`<div class="segmented">${tabs}</div>${body}`,'book');
@@ -334,7 +371,7 @@
     if(game.rift) return panel('裂隙突破',`<div class="win-stars">${stars(3)}</div>
       <h3>星海裂隙 · 第 ${game.rift} 层</h3>
       <p>金币 +${reward}　经验 +${game.xpEarned}　装备 × ${game.goods.length}</p>
-      <footer>${btn('village',0,'回村')}${btn('folio',0,'背包')}${btn('rift',game.rift+1,'下一层','green',false,true)}</footer>`,'won',false);
+      <footer>${btn('village',0,'回村')}${btn('folio',0,'背包')}${Isle.riftButton(profile)}</footer>`,'won',false);
     if (game.trial) {
       const hero = game.players[0];
       const best = profile.trials[hero.hero*3+game.difficulty];
@@ -349,6 +386,8 @@
         <footer>${button('map','关卡地图')}${button('restart','再战一次','honey','data-default')}</footer>
         <div class="links"><button data-action="home">返回主页</button></div>`,'won',false);
     }
+    const next=game.stage===STAGES.length-1 ? null : Isle.entry(profile,game.stage+1);
+    const blocked=next && !next.allowed;
     return panel('冒险成功',`<div class="win-stars">${stars(n)}</div>
       <strong class="result-title">${code(game.stage)}　${game.level.name}</strong>
       <div class="results">
@@ -359,7 +398,9 @@
       </div>
       <p class="earned">获得金币 ${icon(4)} <strong>+${reward}</strong></p>
       <div class="haul">Lv.${profile.rpg.lv}　经验 +${game.xpEarned}　装备 × ${game.goods.length}　${game.levels?'升级 +'+game.levels:''}</div>
-      <footer>${btn('village',0,'回村','green')}${btn('folio',0,'查看背包')}${button('next',game.stage===23?'迎接庆典':'下一关','honey','data-default')}</footer>
+      ${game.evolution?'<p class="haul">伙伴进化 · '+game.evolution+'</p>':''}
+      ${blocked?'<p class="fine">'+next.reason+' · 重玩收集风铃，或回村交付委托</p>':''}
+      <footer>${btn('village',0,'回村','green')}${btn('folio',0,'查看背包')}${button('next',!next?'迎接庆典':blocked?'查看大区':'下一关','honey','data-default')}</footer>
       <div class="links"><button data-action="restart">再玩一次</button><button data-action="map">关卡地图</button><button data-action="home">返回主页</button></div>`,'won',false);
   }
 
@@ -394,9 +435,15 @@
       const m = MONSTERS[el.dataset.boss];
       const sheet = el.dataset.sheet || (m ? m.sheet : 'wings');
       const id = el.dataset.sheet?Number(el.dataset.frame):m ? m.row*(m.boss?3:4) : 3;
-      const [l,a,r,b] = art.boxes[sheet][id];
-      const scale = Math.min(el.width/(r-l),el.height/(b-a));
-      art.sprite(el.getContext('2d'),sheet,id,el.width/2,el.height/2,(r-l)*scale,(b-a)*scale,.5,.5);
+      const img=art.images[sheet];
+      const draw=()=>{
+        if(!el.isConnected || !img.naturalWidth) return;
+        const [l,a,r,b] = art.boxes[sheet][id];
+        const scale = Math.min(el.width/(r-l),el.height/(b-a));
+        art.sprite(el.getContext('2d'),sheet,id,el.width/2,el.height/2,(r-l)*scale,(b-a)*scale,.5,.5);
+      };
+      if(img.complete) draw();
+      else img.addEventListener('load',draw,{once:true});
     }
   }
 
@@ -407,8 +454,7 @@
       const scroller=layer.querySelector('.scroll');
       if(scroller) scroller.scrollTop=scroll;
       if (enter===true) layer.firstElementChild.classList.add('arrive');
-      if (ready) paintCanvases();
-      else loaded.then(()=>{if(ready) paintCanvases();});
+      paintCanvases();
     } else layer.replaceChildren();
     updateTools();
   }
@@ -521,7 +567,7 @@
   }
 
   function push(to) {
-    if(to==='map') chapter=Math.floor(unlock(profile)/6);
+    if(to==='map') chapter=STAGES[unlock(profile)].area;
     parents.push(screen);
     if (to==='book') activeTab=0;
     screenTo(to);
@@ -547,7 +593,7 @@
   }
 
   function select(stage) {
-    if (stage===-1 ? !profile.records[5].stars : stage<0 || stage>unlock(profile)) return;
+    if (stage===-1 ? !Isle.canTrial(profile) : !Isle.canEnter(profile,stage)) return;
     rift=0;
     selectedStage = stage;
     if (screen==='map' && parents.at(-1)==='select') back();
@@ -556,6 +602,13 @@
 
   async function start(route) {
     if (loading) return;
+    if(route===undefined) {
+      if(selectedStage===-1 && !Isle.canTrial(profile)) return;
+      if(rift && !Isle.canRift(profile,rift)) {notify('请先解锁对应大区');return;}
+      if(selectedStage!==-1 && !rift && !Isle.canEnter(profile,selectedStage)) {
+        notify(Isle.entry(profile,selectedStage).reason);return;
+      }
+    } else if(!Isle.Post.unlocked(profile,route)) return;
     loading = true;
     const from = screen;
     if (!ready) {
@@ -663,17 +716,23 @@
         rift=0;selectedHero=profile.hero;
         start(route);break;
       }
-      case 'chapter': chapter=Number(value); refresh();break;
+      case 'chapter': if(Isle.REGIONS[Number(value)]) {chapter=Number(value);refresh();} break;
       case 'rift':
-        if(!profile.records[5].stars || Number(value)!==profile.rpg.rift+1) break;
+        if(!Isle.canRift(profile,Number(value))) break;
         rift=Number(value);
-        selectedStage=[1,3,5,8,11,14,17,20,23][(rift-1)%9];
+        selectedStage=Isle.riftStage(rift);
         selectedHero=profile.hero;
         start();break;
       case 'gift':
         if(game.takeGift(Number(value))) { renderer.begin(game);screenTo('play'); }
         break;
-      case 'solo': select(unlock(profile)); break;
+      case 'solo': {
+        const stage=profile.records.findIndex(r=>!r.stars);
+        if(stage>=0 && !Isle.canEnter(profile,stage)) {
+          push('map'); chapter=STAGES[stage].area; refresh();
+        } else select(unlock(profile));
+        break;
+      }
       case 'trial': select(-1); break;
       case 'map': case 'book': case 'shop': case 'settings': case 'keys': push(name); break;
       case 'mute':
@@ -724,6 +783,7 @@
         selectedStage = game.trial ? -1 : game.stage; selectedHero=game.players[0].hero; start(); break;
       case 'next':
         if (game.stage===STAGES.length-1) { screenTo('ending'); break; }
+        if(!Isle.canEnter(profile,game.stage+1)) {push('map');chapter=STAGES[game.stage+1].area;refresh();break;}
         selectedStage=game.stage+1; selectedHero=game.players[0].hero; start(); break;
       case 'ending': screenTo('ending'); break;
       default: journal.handle(name,value);

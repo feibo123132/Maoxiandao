@@ -40,9 +40,35 @@
     };
   }
 
+  function entry(profile,index) {
+    if(!Number.isInteger(index) || !STAGES[index]) return {allowed:false,reason:'关卡不存在'};
+    const level=STAGES[index].minLevel || 1;
+    const missing=profile.records.findIndex((r,i)=>i<index && !r.stars);
+    const r=profile.rpg;
+    let xp=0;
+    if(r.lv<level) {
+      xp=-r.xp;
+      for(let lv=r.lv;lv<level;lv++) xp+=Isle.RPG.threshold(lv);
+    }
+    const reason=missing>=0 ? '先通过「'+STAGES[missing].name+'」' :
+      xp>0 ? '需 Lv.'+level+'，还差 '+xp+' 经验' : '';
+    return {allowed:!reason,level,xp,missing,reason};
+  }
+  const canEnter=(profile,index)=>entry(profile,index).allowed;
+  const canTrial=profile=>!!profile.records[5]?.stars && canEnter(profile,5);
+  function riftStage(layer) {
+    const region=Isle.REGIONS[(layer-1)%Isle.REGIONS.length];
+    return region ? region.first+region.count-1 : -1;
+  }
+  function canRift(profile,layer) {
+    if(!canTrial(profile) || !Number.isSafeInteger(layer) || layer!==profile.rpg.rift+1) return false;
+    const stage=STAGES[riftStage(layer)];
+    return !!stage && canEnter(profile,Isle.REGIONS[stage.area].first);
+  }
   function unlock(profile) {
-    const i = profile.records.findIndex(r=>r.stars===0);
-    return i === -1 ? STAGES.length-1 : i;
+    const i=STAGES.findIndex((s,j)=>!profile.records[j].stars || profile.rpg.lv<(s.minLevel || 1));
+    if(i<0) return STAGES.length-1;
+    return canEnter(profile,i) ? i : Math.max(0,i-1);
   }
 
   function bank(profile,g) {
@@ -101,5 +127,5 @@
     return createProfile(data);
   }
 
-  Object.assign(Isle, {SAVE_KEY,createProfile,unlock,bank,improve,cost,serializeProfile,readBackup});
+  Object.assign(Isle, {SAVE_KEY,createProfile,entry,canEnter,canTrial,riftStage,canRift,unlock,bank,improve,cost,serializeProfile,readBackup});
 })();
