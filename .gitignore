@@ -1,0 +1,8 @@
+node_modules/
+dist/
+风铃岛.html
+风铃岛-实机演示.mp4
+.env*
+tools/local-art.json
+tests/output/
+*.log
