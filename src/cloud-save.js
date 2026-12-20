@@ -3,7 +3,7 @@
   const I=globalThis.Isle;
   const env='jieyou-3gr01mvob9ad92de';
   const collection='windchime_archives';
-  const sdkUrl='https://static.cloudbase.net/cloudbase-js-sdk/3.11.4/cloudbase.full.js';
+  const sdkUrl='https://static.cloudbase.net/cloudbase-js-sdk/2.25.3/cloudbase.full.js';
   const sessionKey=I.SAVE_KEY+':cloud:remember';
   const same=(a,b)=>a.size===b.size && [...a].every(([id,value])=>b.get(id)===value);
   let appPromise;
@@ -30,29 +30,30 @@
   }
 
   function connect() {
-    if(!appPromise) appPromise=loadSDK().then(sdk=>sdk.init({env,region:'ap-shanghai'}))
+    if(!appPromise) appPromise=loadSDK().then(sdk=>sdk.init({env,endPointMode:'GATEWAY',persistence:'local'}))
       .catch(error=>{appPromise=null;throw error;});
     return appPromise;
   }
 
   function checked(response) {
-    if(response.error) throw response.error;
-    if(response.code) throw Error(response.message || '腾讯云请求失败');
-    return response.data;
+    if(response?.error) throw response.error;
+    if(response?.code) throw Error(response.message || '腾讯云请求失败');
+    return response;
   }
 
   async function session(app) {
-    const data=checked(await app.auth().getSession());
-    if(!data?.session) return null;
-    const user=data.session.user ?? data.user;
-    if(!user?.id) throw Error('无法识别云存档账号');
-    return user;
+    const auth=app.auth();
+    if(auth.hasLoginState()===null) return null;
+    const login=checked(await auth.getLoginState());
+    const user=login?.user, id=user?.uid || user?.id;
+    return id && !login.isAnonymous && !user.isAnonymous ? {id} : null;
   }
 
   async function sendCode(app,email) {
-    const data=checked(await app.auth().signInWithOtp({email,options:{shouldCreateUser:true}}));
-    return async token=>{
-      checked(await data.verifyOtp({token}));
+    const auth=app.auth();
+    const verificationInfo=checked(await auth.getVerification({email}));
+    return async verificationCode=>{
+      checked(await auth.signInWithEmail({email,verificationInfo,verificationCode}));
       const user=await session(app);
       if(!user) throw Error('登录会话未建立，请重新获取验证码');
       return user;
@@ -64,7 +65,7 @@
     const match={_id:uid,_openid:'{openid}'};
     return {
       async read() {
-        const rows=checked(await saves.where(match).get());
+        const {data:rows}=checked(await saves.where(match).get());
         if(!Array.isArray(rows)) throw Error('无法读取云端存档');
         if(!rows.length) return {revision:0,roles:new Map()};
         const {revision,payload}=rows[0];

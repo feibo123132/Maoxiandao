@@ -21,15 +21,17 @@ const documents=new Map();
 function fakeSDK() {
   window.cloudbase={init:()=>({
     auth:()=>({
-      getSession:async()=>{
+      hasLoginState:()=>localStorage.getItem('test-user'),
+      getLoginState:async()=>{
         const id=localStorage.getItem('test-user');
-        return {data:{session:id ? {user:{id}} : null}};
+        return id ? {user:{uid:id}} : null;
       },
-      signInWithOtp:async({email})=>({data:{verifyOtp:async({token})=>{
-        if(token!=='123456') return {error:{code:'INVALID_OTP'}};
+      getVerification:async({email})=>({email}),
+      signInWithEmail:async({email,verificationInfo,verificationCode})=>{
+        if(verificationInfo.email!==email || verificationCode!=='123456') return {error:{code:'INVALID_OTP'}};
         localStorage.setItem('test-user',email);
         return {data:{}};
-      }}}),
+      },
       signOut:async()=>{localStorage.removeItem('test-user');return {data:{}};}
     }),
     database:()=>({collection:()=>({
