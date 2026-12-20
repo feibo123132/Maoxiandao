@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-for(const name of ['content','islands','quests','progress','game','enemies','voyage','trial','input','profile','archive','town']) {
+for(const name of ['content','islands','quests','progress','game','enemies','voyage','trial','input','profile','archive','cloud-save','town']) {
   require('../src/'+name+'.js');
 }
 const I=globalThis.Isle;
@@ -12,6 +12,99 @@ class Memory extends Map {
   setItem(k,v) {this.set(k,v);}
   removeItem(k) {this.delete(k);}
 }
+
+function cloudDatabase() {
+  const docs=new Map();
+  return uid=>({database:()=>({collection:name=>{
+    assert.equal(name,'windchime_archives');
+    return {
+      where(query) {
+        assert.equal(query._openid,'{openid}');
+        const owned=()=>docs.get(query._id)?._openid===uid && docs.get(query._id);
+        return {
+          async get() { return {data:owned()?[{...owned()}]:[]}; },
+          async update(data) {
+            const doc=owned();
+            if(!doc || doc.revision!==query.revision) return {updated:0};
+            Object.assign(doc,data);
+            return {updated:1};
+          }
+        };
+      },
+      async add(doc) {
+        assert.equal(doc._id,uid);
+        if(docs.has(doc._id)) return {code:'duplicate'};
+        docs.set(doc._id,{...doc,_openid:uid});
+        return {id:doc._id};
+      }
+    };
+  }})});
+}
+
+test('cloud accounts sync both browsers, import local roles once and isolate accounts',async()=>{
+  const {Sync,database,importLocal}=I.CloudSave;
+  const connect=cloudDatabase();
+  const first=new Memory(),second=new Memory();
+  const localA=new Archive(first),localB=new Archive(second);
+  const localRole=localA.add('大春',3);
+  localB.add('JOY',3);
+  const a=new Archive(first,true,'alice'),b=new Archive(second,true,'alice');
+  const remote=database(connect('alice'),'alice');
+  const fromA=new Sync(a,remote),fromB=new Sync(b,remote);
+  assert.equal(a.slots.size,0);
+  assert.equal(importLocal(a,localA),1);
+  assert.equal(importLocal(a,localA),0);
+  assert.equal(importLocal(b,localB),1);
+  await Promise.all([fromA.sync(),fromB.sync()]);
+  await fromA.sync();
+  await fromB.sync();
+  assert.deepEqual(a.snapshot(),b.snapshot());
+  assert.deepEqual([...a.slots.values()].map(p=>p.name).sort(),['JOY','大春']);
+  const id=a.active;
+  const played=a.read();
+  played.coins=212;
+  played.records[0].stars=3;
+  a.write(played);
+  await fromA.sync();
+  await fromB.sync();
+  assert.equal(b.read(id).coins,212);
+  assert.equal(b.read(id).records[0].stars,3);
+  assert.equal(new Archive(first).read(localRole).coins,0);
+
+  const other=new Archive(first,true,'bob');
+  const fromOther=new Sync(other,database(connect('bob'),'bob'));
+  await fromOther.sync();
+  assert.equal(other.slots.size,0);
+  assert.deepEqual((await database(connect('bob'),'alice').read()).roles,new Map());
+
+  assert.ok(b.remove(id,'大春'));
+  await fromB.sync();
+  await new Sync(new Archive(first,true,'alice'),remote).sync();
+  assert.equal(new Archive(first,true,'alice').slots.has(id),false);
+  assert.equal(new Archive(first).slots.has(localRole),true);
+});
+
+test('cloud save keeps unsent progress across reload and preserves both versions after a conflict',async()=>{
+  const {Sync,database}=I.CloudSave;
+  const remote=database(cloudDatabase()('account'),'account');
+  const store=new Memory(),a=new Archive(store,true,'account');
+  const id=a.add('远航者',0);
+  await new Sync(a,remote).sync();
+  const b=new Archive(new Memory(),true,'account'),fromB=new Sync(b,remote);
+  await fromB.sync();
+  const first=a.read(id);first.coins=100;a.write(first);
+  await assert.rejects(new Sync(a,{read:async()=>{throw Error('offline');}}).sync(),/offline/);
+  const reopened=new Archive(store,true,'account');
+  assert.equal(reopened.read(id).coins,100);
+  const second=b.read(id);second.coins=200;b.write(second);
+  await fromB.sync();
+  const fromA=new Sync(reopened,remote);
+  assert.equal(await fromA.sync(),1);
+  await fromB.sync();
+  assert.deepEqual([...b.slots.values()].map(p=>p.coins).sort(),[100,200]);
+  assert.ok([...b.slots.values()].some(p=>p.name==='远航者云备'));
+  assert.equal(fromA.hasChanges(),false);
+});
 
 test('new characters must choose a class and type a name, then can only use their own class',()=>{
   const s=new Memory(),all=new Archive(s);

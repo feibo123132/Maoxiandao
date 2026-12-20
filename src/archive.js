@@ -2,13 +2,21 @@
   'use strict';
   const I=globalThis.Isle;
   const {SAVE_KEY,HEROES,createProfile,playerName,serializeProfile}=I;
-  const prefix=SAVE_KEY+':role:',activeKey=SAVE_KEY+':current',prefsKey=SAVE_KEY+':defaults';
-  const migrated=SAVE_KEY+':converted';
   const parse=text=>{try { return JSON.parse(text); } catch { return null; }};
+  const validId=id=>typeof id==='string' && /^[a-z0-9-]{1,120}$/.test(id);
+  const validRole=raw=>playerName(raw?.name) && Number.isInteger(raw.hero) && HEROES[raw.hero] &&
+    Array.isArray(raw.records) && raw.rpg;
 
   // One independent key per character. Never overwrite the original shared-party save or sibling keys.
   class Archive {
-    constructor(storage,motion=true) {
+    constructor(storage,motion=true,account='') {
+      const scope=account ? SAVE_KEY+':cloud:'+encodeURIComponent(account) : SAVE_KEY;
+      this.prefix=scope+':role:';
+      this.activeKey=scope+':current';
+      this.prefsKey=scope+':defaults';
+      this.migrated=scope+':converted';
+      this.syncKey=scope+':synced';
+      this.account=account;
       this.storage=storage;
       this.motion=motion;
       this.active='';
@@ -19,21 +27,21 @@
       try {
         for(let i=0;i<storage.length;i++) {
           const key=storage.key(i);
-          if(!key?.startsWith(prefix)) continue;
-          const id=key.slice(prefix.length);
+          if(!key?.startsWith(this.prefix)) continue;
+          const id=key.slice(this.prefix.length);
           const raw=parse(storage.getItem(key));
-          if(!/^[a-z0-9-]+$/.test(id) || !playerName(raw?.name) || !Number.isInteger(raw.hero) || !HEROES[raw.hero] ||
-              !Array.isArray(raw.records) || !raw.rpg) {
+          if(!validId(id) || !validRole(raw)) {
             this.damaged=true;
             continue;
           }
           this.slots.set(id,createProfile(raw,motion));
         }
-        const active=storage.getItem(activeKey);
+        const active=storage.getItem(this.activeKey);
         this.active=this.slots.has(active) ? active : (this.slots.keys().next().value || '');
-        this.defaults=parse(storage.getItem(prefsKey));
+        this.defaults=parse(storage.getItem(this.prefsKey));
+        if(account) return;
         const old=storage.getItem(SAVE_KEY);
-        if(old && !storage.getItem(migrated) && !this.slots.has('legacy')) {
+        if(old && !storage.getItem(this.migrated) && !this.slots.has('legacy')) {
           const raw=parse(old);
           if(!Array.isArray(raw?.records)) { this.damaged=true;return; }
           const legacy=createProfile(raw,motion);
@@ -43,9 +51,9 @@
             legacy.name=this.unique(legacy.name || HEROES[legacy.hero].name);
             this.slots.set('legacy',createProfile(legacy,motion));
             if(!this.active) this.active='legacy';
-            storage.setItem(prefix+'legacy',serializeProfile(this.slots.get('legacy')));
+            storage.setItem(this.prefix+'legacy',serializeProfile(this.slots.get('legacy')));
           }
-          storage.setItem(migrated,'1');
+          storage.setItem(this.migrated,'1');
         }
       } catch { this.error=true; }
     }
@@ -63,13 +71,13 @@
       return createProfile(this.slots.get(id) || {prefs:this.defaults},this.motion);
     }
 
-    add(name,hero,source) {
+    add(name,hero,source,roleId) {
       name=playerName(name);
       if(!name || !Number.isInteger(hero) || !HEROES[hero]) throw Error('请选择职业，并填写 1 至 8 字的角色名');
       if(source) name=this.unique(name);
       else if(name!==this.unique(name)) throw Error('这个名字已经有存档了，请换一个名字');
       const p=createProfile(source ? {...source,name,hero:source.hero} : {name,hero,prefs:this.defaults},this.motion);
-      const stamp=Date.now().toString(36);
+      const stamp=roleId || (this.account ? crypto.randomUUID() : Date.now().toString(36));
       let id=stamp;
       for(let i=1;this.slots.has(id);i++) id=stamp+'-'+i;
       this.active=id;
@@ -81,7 +89,7 @@
     use(id) {
       if(!this.slots.has(id)) return false;
       this.active=id;
-      try { this.storage.setItem(activeKey,id); } catch { this.error=true; }
+      try { this.storage.setItem(this.activeKey,id); } catch { this.error=true; }
       return true;
     }
 
@@ -93,9 +101,9 @@
       else this.defaults=JSON.parse(text).prefs;
       try {
         if(bound) {
-          this.storage.setItem(prefix+this.active,text);
-          this.storage.setItem(activeKey,this.active);
-        } else this.storage.setItem(prefsKey,JSON.stringify(this.defaults));
+          this.storage.setItem(this.prefix+this.active,text);
+          this.storage.setItem(this.activeKey,this.active);
+        } else this.storage.setItem(this.prefsKey,JSON.stringify(this.defaults));
         this.error=false;
       } catch { this.error=true; }
       return !this.error;
@@ -107,7 +115,7 @@
       if(name.toLowerCase()!==chosen.name.toLowerCase() && this.unique(name)!==name)
         throw Error('这个名字已经有存档了，请换一个名字');
       const updated={...chosen,name};
-      try { this.storage?.setItem(prefix+id,serializeProfile(updated)); }
+      try { this.storage?.setItem(this.prefix+id,serializeProfile(updated)); }
       catch { throw Error('无法保存新名字，请先导出备份'); }
       this.slots.set(id,updated);
       return name;
@@ -117,8 +125,8 @@
       const chosen=this.slots.get(id);
       if(!chosen || confirmedName!==chosen.name) return false;
       try {
-        if(id==='legacy') this.storage?.setItem(migrated,'1');
-        this.storage?.removeItem(prefix+id);
+        if(id==='legacy') this.storage?.setItem(this.migrated,'1');
+        this.storage?.removeItem(this.prefix+id);
       } catch { this.error=true;return false; }
       this.slots.delete(id);
       if(id===this.active) {
@@ -127,6 +135,39 @@
         if(next) this.use(next);
       }
       return true;
+    }
+
+    snapshot() {
+      return new Map([...this.slots].map(([id,profile])=>[id,serializeProfile(profile)]));
+    }
+
+    applySnapshot(previous,incoming) {
+      const current=this.snapshot();
+      for(const id of new Set([...previous.keys(),...incoming.keys()])) {
+        const value=incoming.get(id);
+        if(current.get(id)!==previous.get(id) || value===current.get(id)) continue;
+        try {
+          if(value) this.storage?.setItem(this.prefix+id,value);
+          else this.storage?.removeItem(this.prefix+id);
+        } catch { this.error=true; }
+        if(value) this.slots.set(id,JSON.parse(value));
+        else this.slots.delete(id);
+      }
+      if(!this.slots.has(this.active)) this.active=this.slots.keys().next().value || '';
+    }
+
+    static decode(entries) {
+      if(!Array.isArray(entries)) throw Error('存档格式有误');
+      const result=new Map();
+      for(const entry of entries) {
+        if(!Array.isArray(entry) || entry.length!==2) throw Error('存档格式有误');
+        const [id,value]=entry;
+        if(!validId(id) || typeof value!=='string' || !validRole(parse(value)) || result.has(id)) {
+          throw Error('存档格式有误');
+        }
+        result.set(id,value);
+      }
+      return result;
     }
   }
 

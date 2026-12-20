@@ -796,6 +796,9 @@ kbd {
 .book-intro>.avatar {height:3.45em;width:4.31em;}
 .atlas {width:59em;}
 .atlas .map-grid {gap:.45em;grid-template-columns:repeat(5,minmax(0,1fr));}
+.cloud-bar {display:flex;align-items:center;justify-content:center;gap:.48em;flex-wrap:wrap;width:100%;font-size:.85em;color:#126c65;}
+.cloud-bar>span {font-weight:800;}
+.cloud-field input {width:min(22em,100%);}
 .atlas .stage-art strong {font-size:.87em;padding-inline:.1em;}
 .atlas .stage-art span {font-size:.71em;}
 .atlas .stage-info {font-size:.76em;gap:.3em;}

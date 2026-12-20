@@ -199,6 +199,12 @@ git push
 
 ```powershell
 pnpm test
+### 云存档
+
+从本地开发服或 GitHub Pages 打开 **角色存档 → 登录云存档**，在各端使用同一个邮箱收取验证码。需要迁移旧角色时，在每个原浏览器登录后点击 **导入本机角色**。原存档会保留。同一角色在两端都有新进度时，另一份会以「云备」角色保留。断网期间的进度会缓存到本机，联网后可点 **立即同步**。双击打开的离线 HTML 可使用本机存档和备份文件。
+
+本地和线上构建共用 `src/cloud-save.js` 中的腾讯云 CloudBase 环境。文档型数据库的 `windchime_archives` 集合使用「读取和修改本人数据（PRIVATE）」。添加新网站时，在 HTTP 网关的跨域设置中加入该域名。游戏使用 CloudBase 邮箱验证码登录。
+
 pnpm run build
 node tests/routes.cjs --all
 node tests/collect.cjs

@@ -28,7 +28,12 @@
   const coarse = matchMedia('(pointer: coarse)');
   let storage;
   try { storage=localStorage; } catch { /* The archive still works in memory. */ }
-  const archive=new Isle.Archive(storage,!reduced.matches);
+  const localArchive=new Isle.Archive(storage,!reduced.matches);
+  let archive=localArchive;
+  const Cloud=Isle.CloudSave;
+  const canCloud=/^https?:$/.test(location.protocol);
+  let cloudApp, cloudSync, cloudVerify, cloudTimer, cloudEmail='';
+  let cloudBusy=false, cloudStatus='';
   let saveError=archive.error, draftHero=-1, draftName='', removing='', renaming='';
   const profile=archive.read();
   const {pic,btn,tabs,Quests,RPG}=Isle;
@@ -52,6 +57,103 @@
     const failed=!archive.write(profile);
     if(failed && !saveError) notify('浏览器限制了本地存档，请从角色列表导出备份。');
     saveError=failed;
+    queueCloudSave();
+  }
+
+  function queueCloudSave() {
+    if(!cloudSync || cloudTimer || !cloudSync.hasChanges()) return;
+    cloudTimer=setTimeout(()=>{
+      cloudTimer=null;
+      void syncCloud();
+    },2000);
+  }
+
+  function rememberCloud(on) {
+    try {
+      if(on) storage?.setItem(Cloud.sessionKey,'1');
+      else storage?.removeItem(Cloud.sessionKey);
+    } catch { /* The SDK session still works in this tab. */ }
+  }
+
+  async function syncCloud(force=false) {
+    const sync=cloudSync;
+    if(!sync || !force && !sync.hasChanges()) return true;
+    const active=archive.active;
+    const previous=archive.slots.get(active);
+    try {
+      const conflicts=await sync.sync();
+      if(sync!==cloudSync) return false;
+      cloudStatus='云存档已同步';
+      if(conflicts) notify('两端都改过存档，已保留有进度的版本。同一角色的另一份加注「云备」。',5200);
+      if(!game && ['title','roster'].includes(screen) &&
+          (archive.active!==active || archive.slots.get(active)!==previous)) loadActive();
+      queueCloudSave();
+      return true;
+    } catch {
+      cloudStatus='云同步未完成 · 本机缓存保留';
+      return false;
+    } finally {
+      if(screen==='roster' && !cloudBusy) refresh();
+    }
+  }
+
+  async function cloudOperation(task,message) {
+    if(cloudBusy) return;
+    cloudBusy=true;
+    try { await task(); }
+    catch { notify(message,4800); }
+    finally {
+      cloudBusy=false;
+      if(screen==='roster') refresh();
+    }
+  }
+
+  async function openCloud(user) {
+    archive=new Isle.Archive(storage,!reduced.matches,user.id);
+    cloudSync=new Cloud.Sync(archive,Cloud.database(cloudApp,user.id));
+    cloudStatus='正在读取云存档';
+    rememberCloud(true);
+    await syncCloud(true);
+    activate(archive.active);
+    push('roster');
+  }
+
+  function requestCloudCode() {
+    const field=$('#cloud-email');
+    if(!field.reportValidity()) return;
+    void cloudOperation(async()=>{
+      cloudEmail=field.value.trim();
+      cloudApp=await Cloud.connect();
+      cloudVerify=await Cloud.sendCode(cloudApp,cloudEmail);
+      if(screen==='cloud') {
+        refresh();
+        $('#cloud-email').value=cloudEmail;
+        $('#cloud-code').focus();
+        notify('验证码已发送，请查收邮箱');
+      }
+    },'无法发送验证码，请检查邮箱、网络或稍后重试');
+  }
+
+  function verifyCloudCode() {
+    const field=$('#cloud-code');
+    if(!cloudVerify || !field.reportValidity()) return;
+    void cloudOperation(async()=>{
+      const user=await cloudVerify(field.value.trim());
+      cloudVerify=null;
+      await openCloud(user);
+    },'验证失败，请检查验证码或重新获取');
+  }
+
+  function restoreCloud() {
+    if(!canCloud) return;
+    try { if(!storage?.getItem(Cloud.sessionKey)) return; }
+    catch { return; }
+    void cloudOperation(async()=>{
+      cloudApp=await Cloud.connect();
+      const user=await Cloud.session(cloudApp);
+      if(user) await openCloud(user);
+      else rememberCloud(false);
+    },'无法恢复云端登录，可从角色存档重新连接');
   }
 
   function exportSave(target=profile) {
@@ -132,8 +234,7 @@
     audio.volume();
   }
 
-  function activate(id) {
-    if(id && !archive.use(id)) return;
+  function loadActive() {
     const next=archive.read();
     Object.assign(prefs,next.prefs);
     Object.assign(profile,next,{prefs});
@@ -141,6 +242,11 @@
     selectedStage=unlock(profile);
     input.bind(prefs.keys);
     Quests.refresh(profile);
+  }
+
+  function activate(id) {
+    if(id && !archive.use(id)) return;
+    loadActive();
     parents=[];
     save();
     home();
@@ -176,11 +282,22 @@
         <div class="save-options">${btn('renameSlot',id,'改名')+btn('exportSlot',id,'导出')+btn('deleteSlot',id,'删除')}</div>
       </div>`;
     }).join('');
-    return panel('角色存档',`<div class="roster-list scroll">${cards || '<p>还没有角色。选择一个职业，给冒险者取个名字吧。</p>'}</div>
+    const cloudTools=cloudSync
+      ? `<div class="cloud-bar"><span role="status">${cloudStatus}</span>${btn('cloudSync',0,'立即同步')}${localArchive.slots.size?btn('cloudImport',0,'导入本机角色'):''}${btn('cloudLogout',0,'退出云账号')}</div>`
+      : canCloud ? `<div class="cloud-bar"><span>本机存档</span>${btn('cloudLogin',0,'登录云存档','green')}</div>` : '';
+    return panel('角色存档',`${cloudTools}<div class="roster-list scroll">${cards || '<p>还没有角色。选择一个职业，给冒险者取个名字吧。</p>'}</div>
       <footer>${button('newSlot','新建角色','honey',cards?'':'data-default')}
       <button class="text-btn" data-action="import">${icon(5)} 导入备份</button>
       <input type="file" id="restore" accept=".json" hidden aria-label="选择角色备份"></footer>
       <p class="foot-note">${saveError?'当前无法写入本地存档，请先导出备份。':archive.damaged?'有存档无法读取，已保留原文件。可导入备份恢复。':'每个角色单独保存。导入备份会创建独立存档。'}</p>`,'roster');
+  }
+
+  function cloudView() {
+    return panel('登录云存档',`<p>不同浏览器和设备使用同一个邮箱，即可继续冒险。</p>
+      <label class="name-field cloud-field">邮箱<input id="cloud-email" type="email" autocomplete="email" required ${cloudVerify?'readonly':''}></label>
+      ${cloudVerify?`<label class="name-field cloud-field">验证码<input id="cloud-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>`:''}
+      <footer>${cloudVerify ? btn('cloudReset',0,'更换邮箱或重新发送')+btn('cloudVerify',0,'登录','green',false,true)
+        : btn('cloudCode',0,'发送验证码','green',false,true)}</footer>`,'removal');
   }
 
   function renameView() {
@@ -513,7 +630,7 @@
         ${icon(art)}<strong>${name}</strong><span>${tip}</span>${key(i+1)}</button>`;
       }).join('')}</div>`,'charm-panel',false);
   }
-  const views = { ...journal.views,crossroad,post:postView,select:departView,create:createView,roster:rosterView,rename:renameView,remove:deleteView, map:mapView, shop:workshop, book:bookView, settings:settingsView, keys:keysView, importSave:importView,
+  const views = { ...journal.views,crossroad,post:postView,select:departView,create:createView,roster:rosterView,cloud:cloudView,rename:renameView,remove:deleteView, map:mapView, shop:workshop, book:bookView, settings:settingsView, keys:keysView, importSave:importView,
     giants:giantView, charm:chooseCharm, pause:pauseView, defeat:lossView, clear:winView, ending:endingView };
 
   function paintCanvases(container=layer) {
@@ -829,7 +946,45 @@
     if(!profile.name && ['map','solo','village','start'].includes(name)) name='newSlot';
     switch(name) {
       case 'village': travel(0);break;
-      case 'roster': push('roster');break;
+      case 'character': if(['town','play','pause'].includes(screen)) push('character');break;
+      case 'roster':
+        push('roster');
+        if(cloudSync) void cloudOperation(()=>syncCloud(true),'云同步失败，请稍后重试');
+        break;
+      case 'cloudLogin':
+        cloudVerify=null;push('cloud');$('#cloud-email').focus();break;
+      case 'cloudCode': requestCloudCode();break;
+      case 'cloudVerify': verifyCloudCode();break;
+      case 'cloudReset':
+        cloudVerify=null;refresh();$('#cloud-email').value=cloudEmail;$('#cloud-email').focus();break;
+      case 'cloudSync':
+        void cloudOperation(async()=>{await syncCloud(true);},'云同步失败，请稍后重试');break;
+      case 'cloudImport':
+        void cloudOperation(async()=>{
+          if(!await syncCloud(true)) return;
+          const count=Cloud.importLocal(archive,localArchive);
+          await syncCloud(true);
+          loadActive();
+          notify(count?`已导入 ${count} 个角色`:'这台浏览器的角色已导入');
+        },'导入未完成，请检查本机存档后重试');
+        break;
+      case 'cloudLogout':
+        void cloudOperation(async()=>{
+          if(cloudSync.hasChanges() && !await syncCloud(true)) {
+            notify('还有进度等待上传，请同步成功后退出');
+            return;
+          }
+          await Cloud.signOut(cloudApp);
+          rememberCloud(false);
+          clearTimeout(cloudTimer);
+          cloudTimer=null;
+          cloudSync=null;
+          cloudEmail='';
+          archive=localArchive;
+          activate(archive.active);
+          push('roster');
+        },'退出失败，请检查网络后重试');
+        break;
       case 'newSlot':
         draftHero=-1;draftName='';
         push('create');break;
@@ -855,6 +1010,7 @@
         } catch(error) {notify(error.message);$('#rename-name').select();}
         break;
       case 'deleteSlot':
+    if(cloudBusy && ['title','roster','cloud'].includes(screen) && name!=='mute') return;
         if(screen==='roster' && archive.slots.has(value)) {removing=value;push('remove');}
         break;
       case 'confirmDelete':
@@ -881,6 +1037,7 @@
       case 'rift':
         if(!Isle.canRift(profile,Number(value))) break;
         rift=Number(value);
+          queueCloudSave();
         selectedStage=Isle.riftStage(rift);
 
         start();break;
@@ -1020,6 +1177,10 @@
       const fn=input.action(code,screen==='town'), index={bag:0,talent:3,journal:4}[fn];
       if(index!==undefined && !game.trial && !game.courier && !e.repeat) {
         e.preventDefault();journal.open(index);return;
+  window.addEventListener('online',()=>{void syncCloud(!game);});
+  window.addEventListener('focus',()=>{
+    if(screen==='roster' && cloudSync) void cloudOperation(()=>syncCloud(true),'云同步失败，请稍后重试');
+  });
       }
       if (input.down(code,screen==='town')) { e.preventDefault(); audio.open(); }
       return;
@@ -1061,3 +1222,4 @@
   home();
   if(saveError || archive.damaged) notify(saveError?'浏览器限制了本地存档，请及时导出备份。':'发现异常存档，已保留原文件。',5400);
 })();
+  restoreCloud();
