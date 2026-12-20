@@ -44,8 +44,8 @@ function fakeSDK() {
   })};
 }
 
-async function client(browser,host,base,role) {
-  const context=await browser.newContext();
+async function client(browser,host,base,role,viewport) {
+  const context=await browser.newContext({viewport});
   await context.exposeBinding('cloudRequest',async({page},action,query,record)=>{
     const user=await page.evaluate(()=>localStorage.getItem('test-user'));
     assert.equal(user,query._id);
@@ -76,6 +76,22 @@ async function client(browser,host,base,role) {
     await page.locator('#cloud-email').fill(email);
     await button('cloudCode').click();
     await page.locator('#cloud-code').fill('123456');
+    const [mail,code]=await page.locator('.cloud-field').evaluateAll(fields=>fields.map(field=>{
+      const label=field.querySelector('span'),input=field.querySelector('input');
+      const range=document.createRange();
+      range.selectNodeContents(label);
+      return {
+        labelLeft:label.offsetLeft,lines:range.getClientRects().length,
+        inputLeft:input.offsetLeft,inputWidth:input.offsetWidth,
+        inputTop:input.offsetTop,inputBottom:input.offsetTop+input.offsetHeight
+      };
+    }));
+    assert.equal(mail.lines,1);
+    assert.equal(code.lines,1);
+    assert.equal(mail.labelLeft,code.labelLeft);
+    assert.equal(mail.inputLeft,code.inputLeft);
+    assert.equal(mail.inputWidth,code.inputWidth);
+    assert.ok(code.inputTop>mail.inputBottom);
     await button('cloudVerify').click();
     await page.getByText('云存档已同步',{exact:true}).waitFor();
   }
@@ -89,8 +105,8 @@ async function client(browser,host,base,role) {
   await once(server,'listening');
   const browser=await chromium.launch({headless:true,channel:process.env.BROWSER || 'msedge'});
   try {
-    const a=await client(browser,'localhost','/','大春');
-    const b=await client(browser,'127.0.0.1','/Maoxiandao/','JOY');
+    const a=await client(browser,'localhost','/','大春',{width:1280,height:720});
+    const b=await client(browser,'127.0.0.1','/Maoxiandao/','JOY',{width:740,height:520});
     const email='windchime@example.test';
     await a.login(email);
     await a.button('cloudImport').click();

@@ -294,8 +294,10 @@
 
   function cloudView() {
     return panel('登录云存档',`<p>不同浏览器和设备使用同一个邮箱，即可继续冒险。</p>
-      <label class="name-field cloud-field">邮箱<input id="cloud-email" type="email" autocomplete="email" required ${cloudVerify?'readonly':''}></label>
-      ${cloudVerify?`<label class="name-field cloud-field">验证码<input id="cloud-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>`:''}
+      <div class="cloud-fields">
+        <label class="name-field cloud-field"><span>邮箱</span><input id="cloud-email" type="email" autocomplete="email" placeholder="请输入邮箱" required ${cloudVerify?'readonly':''}></label>
+        ${cloudVerify?`<label class="name-field cloud-field"><span>验证码</span><input id="cloud-code" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位验证码" pattern="[0-9]{6}" maxlength="6" required></label>`:''}
+      </div>
       <footer>${cloudVerify ? btn('cloudReset',0,'更换邮箱或重新发送')+btn('cloudVerify',0,'登录','green',false,true)
         : btn('cloudCode',0,'发送验证码','green',false,true)}</footer>`,'removal');
   }

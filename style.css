@@ -798,7 +798,9 @@ kbd {
 .atlas .map-grid {gap:.45em;grid-template-columns:repeat(5,minmax(0,1fr));}
 .cloud-bar {display:flex;align-items:center;justify-content:center;gap:.48em;flex-wrap:wrap;width:100%;font-size:.85em;color:#126c65;}
 .cloud-bar>span {font-weight:800;}
-.cloud-field input {width:min(22em,100%);}
+.cloud-fields {display:grid;width:min(100%,25em);gap:.75em;}
+.cloud-fields .cloud-field {display:grid;grid-template-columns:4em minmax(0,1fr);white-space:nowrap;}
+.cloud-field input {width:100%;min-width:0;}
 .atlas .stage-art strong {font-size:.87em;padding-inline:.1em;}
 .atlas .stage-art span {font-size:.71em;}
 .atlas .stage-info {font-size:.76em;gap:.3em;}
