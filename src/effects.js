@@ -67,6 +67,15 @@
         sparkle(c,e.x+62*Math.cos(a),e.y-e.def.h-25+13*Math.sin(a),15,'#fff689');
       }
     }
+    if(active && e.move==='pincer' && (e.state==='warn' || e.timer>40 || e.phase && e.timer>2)) {
+      for(const d of [-1,1]) {
+        const x=d===1 ? g.arenaX+26 : g.width-26, y=g.endY-(d===e.lowSide?32:185);
+        glow(c,x,y,48,'#2bbdff');
+        sparkle(c,x,y,21+Math.sin(t*.18)*5,'#fff');
+        c.beginPath(); c.moveTo(x,y); c.lineTo(x+d*270,y);
+        c.setLineDash([10,7]); c.strokeStyle='#b7faff'; c.lineWidth=4; c.stroke();
+      }
+    }
     if(active && e.move==='mirror') {
       glow(c,e.reflection,y,159,'#98adffae');
       c.save();c.globalAlpha=.58;c.translate(e.reflection,e.y);
@@ -146,10 +155,14 @@
     for(const w of g.wild) {
       if(w.taken || w.x<scroll-100 || w.x>scroll+1380) continue;
       const color=I.RPG.QUALITY[w.rank].color;
-      const y=w.y+21-6*Math.abs(Math.sin(t*.06+w.x));
+      const y=w.y+28-5*Math.abs(Math.sin(t*.14));
       shadow(c,w.x,w.y+28,25);
       glow(c,w.x,y-29,46,color);
-      sprite(c,...I.RPG.petArt(w.id),w.x,y,0,58);
+      c.save();
+      c.translate(w.x,y);
+      c.scale(w.dir,1);
+      sprite(c,...I.RPG.petArt(w.id),0,0,0,58);
+      c.restore();
       sprite(c,'goods',15,w.x,y-76,25,25,.5,.5);
       if(near===w) {
         const text=I.RPG.QUALITY[w.rank].name+' · '+I.RPG.PETS[w.id][0];
@@ -165,7 +178,15 @@
     for(const item of g.challenge) {
       const {x,y,done}=item;
       if (x<scroll-250 || x>scroll+1440) continue;
-      if (m==='relay') {
+      if (m==='beacon') {
+        if(!done) {
+          const h=y+Math.sin(t*.065+x)*8;
+          glow(c,x,h,51,'#38f9de');
+          ring(c,x,h,30,'#fff9b7',3);
+          icon(c,9,x,h,49);
+          sparkle(c,x+19,h-23,8,'white');
+        }
+      } else if (m==='relay') {
         c.save(); c.translate(x,y-94); c.scale(.42,1);
         ring(c,0,0,93,done?'#45f6aa':'#fe9025',14);
         ring(c,0,0,91,'#fff499',5);
@@ -235,8 +256,8 @@
     round(c,106,86,200,22,9,'#202940','#ffcf81',1.5);
     bar(c,111,90,190,14,p.mp/p.maxMp,['#88baff','#305eee']);
     ink(c,Math.floor(p.mp)+' / '+p.maxMp,204,97,12,'white','#243665',2);
-    round(c,33,82,63,23,12,dark,'#ffdb98',1.5);
-    ink(c,'Lv.'+g.r.lv,65,94,15,'#ffdb85',dark,2);
+    round(c,35,87,63,22,11,dark,'#ffdb98',1.5);
+    ink(c,'Lv.'+g.r.lv,67,98,15,'#ffdb85',dark,2);
     if(g.pet.grown) {
       round(c,160,115,145,33,17,dark,'#91f6e6',1);
       sprite(c,...I.RPG.petArt(g.pet.id,true),179,131,27,27,.5,.5);
@@ -258,7 +279,7 @@
     if(!g.arena && g.level.mode==='heat') text='热量 '+Math.floor(g.heat/6)+'%';
     if(!g.arena && g.challenge.length) {
       const relay=g.level.mode==='relay';
-      text=({relay:'时环',rescue:'救援',siege:'据点'})[g.level.mode]+' '+g.challenge.filter(o=>o.done).length+'/'+g.challenge.length;
+      text=({beacon:'风羽',relay:'时环',rescue:'救援',siege:'据点'})[g.level.mode]+' '+g.challenge.filter(o=>o.done).length+'/'+g.challenge.length;
       if(relay && g.relayLimit && !g.relayFail && g.relay<3) text+=' · '+Math.max(0,Math.ceil((g.relayLimit-g.tick)/60))+'s';
     }
     if(text) {

@@ -4,10 +4,12 @@
   const {Adventure,STAGES,MONSTERS} = Isle;
   const sequence = ['king','moth','dragon'];
 
+  const stages=sequence.map(boss=>STAGES.findIndex(s=>s.boss===boss));
   class Trial extends Adventure {
-    constructor({hero=0,difficulty=1}={}) {
+    constructor({hero=0,difficulty=1,profile}={}) {
       // Fixed loadout keeps records comparable across different upgrade levels.
-      super({hero,stage:1,difficulty});
+      super({hero:profile?.hero ?? hero,stage:stages[0],difficulty});
+      this.profile=profile;
       this.trial = true;
       this.round = 0;
       this.interlude = 0;
@@ -23,7 +25,7 @@
 
     startRound() {
       const kind = sequence[this.round];
-      this.level = {...STAGES[this.round*2+1], name:'首领连战', camp:-500, line:'第一战  ·  '+MONSTERS[kind].hint};
+      this.level = {...STAGES[stages[this.round]], name:'首领连战', camp:-500, line:'第一战  ·  '+MONSTERS[kind].hint};
       const old = this.players[0];
       const p = this.player(old.hero,0,this.arenaX+194);
       p.hp = Math.min(p.maxHp,old.hp+25);

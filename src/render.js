@@ -7,6 +7,8 @@
   const dark = '#312137';
   const panel = 'rgba(24,39,64,.87)';
   const gold = '#ffda72';
+  // Matching edges of the grass, crystal and masonry motifs in the terrain atlas.
+  const cuts = [[[154,1130],[377,870]],[[294,1225],[309,901]],[[274,1221],[279,757]]];
   const fill = (c, color) => { c.fillStyle = color; c.fill(); };
 
   function round(c,x,y,w,h,r,color,stroke,line = 2) {
@@ -41,7 +43,7 @@
   }
   function glow(c,x,y,r,color) {
     const g = c.createRadialGradient(x,y,0,x,y,r);
-    g.addColorStop(0,color); g.addColorStop(1,color.slice(0,7)+'00');
+    g.addColorStop(0,color); g.addColorStop(1,color[0]==='#'?color.slice(0,7)+'00':color.replace(/,[^,]+\)$/,',0)'));
     disk(c,x,y,r,g);
   }
   function gradient(c,y,h,top,bottom) {
@@ -109,8 +111,8 @@
       c.translate(-scroll,0);
       this.terrain(c,g,t,scroll);
       if(g.courier) Isle.Post.paintCourier(this,g);
-      if (g.r) Isle.paintLandmarks(c,g,t,scroll);
       this.loot(c,g,t,scroll);
+      if (g.r) Isle.paintLandmarks(c,g,t,scroll);
       this.telegraph(c,g,t);
       this.paintFx(c,t,true);
       for (const e of g.enemies) {
@@ -136,7 +138,7 @@
     }
 
     scenery(c,g,t) {
-      const area = g.level.area;
+      const area = g.level.landscape ?? g.level.area;
       const bg = images[AREAS[area]];
       const pos = g.camera/g.arenaX;
       const pan = g.stage%2 === 1 ? .95-.87*pos : .04+.91*pos;
@@ -170,7 +172,7 @@
     }
 
     terrain(c,g,t,scroll) {
-      const area = g.level.area;
+      const area = g.level.landscape ?? g.level.area;
       const visible = (x, w = 200) => x+w>scroll && x-w<scroll+1280;
       const prop = (id,x,y,h) => {
         if (visible(x)) sprite(c,'props',id,x,y+6,0,h);
@@ -202,7 +204,6 @@
         } else if (!g.courier && i%3 === 0) prop(set[1],x+48,y,42);
         else if (!g.courier && i%3 === 1) prop(set[2],x+w-38,y,area===2 ? 78 : 43);
 
-        // The artwork repeats every third. Remove whole motifs so the cut follows the masonry.
         const surface=area<3?'terrain':'surfaces';
         const [l,top,r,b] = Isle.art.boxes[surface][area<3?area:area-3];
         const height = area<3 ? (base ? 202 : 77) : (base ? 161 : 55);
@@ -215,12 +216,13 @@
         if (area>=3) {
           const n=Math.max(1,Math.round(w/1020));
           for(let j=0;j<n;j++) tex(l,r-l,x+j*w/n-3,w/n+6);
-        } else if (groups===3) tex(l,r-l,x-4,w+8);
+        } else if (groups===3 || w>=height*5.6) tex(l,r-l,x-4,w+8);
         else {
-          const skipped = [501,502,511][area]*(3-groups);
-          const sw = (r-l-skipped)/2;
-          tex(l,sw,x-4,w*.5+4.45);
-          tex(r-sw,sw,x+w*.5-.45,w*.5+4.45);
+          const [end,start] = cuts[area][groups-1];
+          const scale = (w+8)/(end-l+r-start);
+          const left = (end-l)*scale;
+          tex(l,end-l,x-4,left+.45);
+          tex(start,r-start,x-4+left-.45,w+8-left+.45);
         }
         i++;
       }
@@ -233,7 +235,7 @@
         glow(c,camp,g.floor(camp).y-158,37,'#ffcb39bb');
         icon(c,7,camp,g.floor(camp).y-160+Math.sin(t*.08)*8,37);
       }
-      if (!g.trial && visible(g.gate)) {
+      if (!g.trial && !g.giant && visible(g.gate)) {
         c.save();
         if (!g.open) c.globalAlpha = .57;
         prop(15,g.gate,g.endY,184);
@@ -342,29 +344,34 @@
       }
       const warn = e.state === 'warn';
       const strike = e.state === 'act';
+      const walk = boss && e.state==='idle' && e.walking;
       let frame = Math.floor(t/(e.def.flying?6:14))%2;
-      if (boss) frame = warn ? 1 : strike ? 2 : 0;
+      if (boss) frame = walk ? Math.floor(e.stride/16)%4 : warn ? 1 : strike ? 2 : 0;
       else if (e.hit) frame = 3;
       else if (strike || (warn && e.kind!=='sprout')) frame = 2;
       else if (warn) frame = 1;
       else if (e.kind==='sprout' && t%56>6) frame = 0;
-      const index = row*(boss ? 3 : 4)+frame;
-      const [l,a,r,b] = Isle.art.boxes[sheet][index];
-      const scale = Math.min(w/(r-l),h/(b-a));
+      const giant=e.def.giant;
+      const atlas=walk && !giant ? sheet+'-walk' : sheet;
+      if(giant && e.state==='rest' && e.opening) frame=3;
+      if(giant && strike && e.move==='crater' && e.timer>6) frame=1;
+      const index = giant ? row*8+(walk?4:0)+frame : row*(boss && !walk ? 3 : 4)+frame;
+      const [l,a,r,b] = Isle.art.boxes[atlas][index];
+      const scale = giant ? h/304 : Math.min(w/(r-l),h/(b-a));
       const ww = (r-l)*scale, hh = (b-a)*scale;
       const lift = e.stagger>0 ? Math.sin(Math.PI*e.stagger/10)*15 : 0;
       const y = e.y - (e.def.flying ? (h-hh)/2 : 0) - lift;
       if (!e.def.flying || boss) shadow(c,e.x,e.ground.y,w*.47);
       c.save();
       c.translate(Math.round(e.x),Math.round(y));
-      c.scale(-e.dir,1);
+      c.scale(walk ? -Math.sign(e.vx) : -e.dir,1);
       if (e.phase) glow(c,0,-hh*.45,w*.8,'#ff430fa2');
       if (e.burn) glow(c,0,-25,w*.72,'#ff6108b0');
       if (warn) glow(c,0,-hh*.5,w*.82,'#ff3015bf');
       if (e.hit>3) c.filter = 'brightness(1.7)';
       if (e.cold && !e.hit) c.filter = 'hue-rotate(55deg) brightness(1.1)';
       if (warn) c.translate(-3+Math.sin(t*2)*2,0);
-      sprite(c,sheet,index,0,0,ww,hh);
+      sprite(c,atlas,index,0,0,ww,hh);
       c.restore();
       if (e.def.mature) {
         bar(c,e.x-43,y-hh-17,86,11,e.hp/e.maxHp,['#ffcd49','#e3481a']);
@@ -426,17 +433,8 @@
     }
 
     drawPose(c,hero,frame) {
-      const sheet = Isle.HEROES[hero].id;
-      if(hero>=2) {
-        const [l,a,r,b]=Isle.art.boxes[sheet][frame];
-        sprite(c,sheet,frame,0,2,(r-l)*.384,(b-a)*.384,frame===9 ? .41 : .5);
-        return;
-      }
-      const anchors = hero ? [.61,.61,.61,.59,.63,.59,.57,.62,.61,.55,.55,.55,.58,.57,.54,.6] :
-        [.63,.6,.64,.62,.65,.61,.56,.55,.56,.47,.41,.54,.63,.46,.44,.54];
-      const [x,y,r,b] = Isle.art.boxes[sheet][frame];
-      const ratio = (hero ? .36 : .38)*(frame===14 && !hero ? 1.04 : 1);
-      sprite(c,sheet,frame,0,3,(r-x)*ratio,(b-y)*ratio,anchors[frame]);
+      const g=this.game,p=g.profile?.hero===hero ? g.profile : {hero};
+      Isle.Wardrobe.draw(c,p,frame,this.settings.motion?g.tick:0);
     }
 
     projectiles(c,g,t) {
@@ -587,18 +585,21 @@
         c.globalAlpha = Math.min(1,fade*2.2);
         switch (e.type) {
           case 'drop': {
+            const {item}=e;
             const yy=-Math.sin(Math.min(1,f*1.5)*Math.PI)*58-36;
-            glow(c,0,yy,63,Isle.RPG.QUALITY[e.item.rank].color);
-            sprite(c,'goods',Isle.RPG.iconOf(e.item),0,yy,52,52,.5,.5);
+            glow(c,0,yy,63,Isle.RPG.QUALITY[item.rank].color);
+            const [sheet,frame]=Isle.Wardrobe.tile(item);
+            const [l,a,r,b]=Isle.art.boxes[sheet][frame];
+            const scale=52/Math.max(r-l,b-a),dye=Isle.Wardrobe.dye(item);
+            if(dye) c.filter='hue-rotate('+dye+'deg)';
+            sprite(c,sheet,frame,0,yy,(r-l)*scale,(b-a)*scale,.5,.5);
             break;
           }
           case 'fist':
             c.scale(e.dir,1);
             if(e.up) c.rotate(-.97);
             glow(c,33*f,0,80*fade,'#ff6915');
-            c.translate(44*f,0); c.rotate(-.75);
-            sprite(c,'goods',7,0,0,73*fade,73*fade,.5,.5);
-            ring(c,0,0,12+f*50,'#ffce4c',9*fade); break;
+            ring(c,44*f,0,12+f*50,'#ffce4c',9*fade); break;
           case 'frozen': {
             const radius=(e.small?88:254)*Math.sqrt(f);
             c.scale(1,.65);
@@ -648,7 +649,7 @@
             c.globalAlpha=.71*fade;
             const m = MONSTERS[e.kind];
             c.rotate(f*.52);
-            const id = m.row*(m.boss?3:4)+(m.boss?0:3);
+            const id = m.giant ? m.row*8+3 : m.row*(m.boss?3:4)+(m.boss?0:3);
             sprite(c,m.sheet,id,0,-Math.sin(Math.PI*f)*48,m.w,m.h,.5,.5);
             break;
           }
@@ -743,24 +744,30 @@
       c.globalAlpha = overlap(169,207);
       round(c,41,23,276,70,19,panel,'#421e16',3);
       round(c,43,25,272,66,17,'transparent','#ffdb88',2);
-      ink(c,p.def.name,116,44,20,'#fff9db',dark,3,'left');
+      const label=g.profile?.name || p.def.name;
+      ink(c,label,113,44,Math.min(20,103/Array.from(label).length),'#fff9db',dark,3,'left');
       if (p.skillCD) {
-        icon(c,p.hero ? 11 : 10,176,43,21);
-        ink(c,(Math.ceil(p.skillCD/6)/10).toFixed(1),202,44,15,'#bdefff',dark,2);
+        round(c,325,96,68,29,14,dark,'#ffdf9a',1);
+        icon(c,p.hero ? 11 : 10,341,110,22);
+        ink(c,(Math.ceil(p.skillCD/6)/10).toFixed(1),370,110,16,'#bdefff',dark,3);
       }
       ink(c,Math.ceil(p.hp)+' / '+p.maxHp,299,44,16,'#fff',dark,2,'right');
       bar(c,104,57,198,15,p.hp/p.maxHp,['#ff8855','#e83047']);
       bar(c,104,74,198,11,p.energy/100,ready ? ['#fff888','#ff9a24'] : ['#75fff2','#04a2c2']);
       disk(c,67,57,45,'#542e23');
       disk(c,67,57,42,gradient(c,15,84,'#fff8be','#ffa530'));
-      disk(c,67,57,37,p.hero ? '#ae87ff' : '#63d6e6');
+      disk(c,67,57,37,['#63d6e6','#c4a3ff','#92e6de','#ffa276'][p.hero]);
       c.save(); c.beginPath(); c.arc(67,57,37,0,TAU); c.clip();
-      const [sx,sy,sw,sh] = p.hero ? [1030,116,326,326] : [221,98,361,361];
-      if(p.hero>=2) c.drawImage(images.duo,p.hero===2?236:1100,p.hero===2?137:45,416,416,27,20,80,80);
-      else c.drawImage(images.heroes,sx,sy,sw,sh,27,20,80,80);
+      let face=p.hero;
+      if(this.settings.motion) {
+        if(!p.hp || p.hit>0) face+=8;
+        else if(p.ult || p.skill || p.action==='tech') face+=4;
+        else if(t%237>=231) face+=12;
+      }
+      sprite(c,'expressions',face,66,g.r?53:57,66,0,.5,.5);
       c.restore();
       ring(c,67,57,38,'#884720',2);
-      icon(c,5,99,84,26);
+      icon(c,5,100,82,21);
       if(g.r) Isle.paintStats(c,g,p);
       if (g.charm) {
         round(c,26,115,126,36,18,panel,'#ffdc91',2);
@@ -774,8 +781,8 @@
         const e = g.boss;
         ink(c,e.def.name+'  ·  '+(e.phase?'二阶段':'一阶段'),640,36,22,'#fff9d4',dark,5);
         const signature=Isle.patterns[e.kind][3+e.phase][0];
-        if(e.move===signature && (e.state==='warn'||e.state==='act')) {
-          ink(c,e.def.signature,640,88,17,'#ffe894',dark,4);
+        if((e.def.giant || e.move===signature) && (e.state==='warn'||e.state==='act')) {
+          ink(c,e.def.moves?.[e.move] ?? e.def.signature,640,88,17,'#ffe894',dark,4);
         }
         bar(c,422,58,436,19,e.hp/e.maxHp,e.phase?['#ff77bd','#a31467']:['#ff8a6b','#c11a4c']);
         ink(c,Math.ceil(e.hp/e.maxHp*100)+'%',640,68,14,'#fff',dark,3);
@@ -786,19 +793,19 @@
         disk(c,555+clamp(p.x/g.width,0,1)*171,62,4,'#fff6c2');
       }
       c.globalAlpha = overlap(1090,181);
-      if (g.trial || g.rift) {
+      if(g.giant) {
+        round(c,963,26,220,44,22,panel,'#ffdf99');
+        ink(c,g.level.name+' · '+Isle.stopwatch(g.tick),1073,48,20,gold,dark,2);
+      } else if (g.trial || g.rift) {
         round(c,951,26,238,44,22,panel,'#ffdf99');
         icon(c,1,972,47,34);
         ink(c,(g.rift?g.round:g.round+1)+'/3',1016,48,21,'#fff',dark,2);
         ink(c,g.rift?'第 '+g.rift+' 层':Isle.stopwatch(g.clock),1114,48,21,gold,dark,2);
       } else {
-      round(c,967,26,107,44,22,panel,'#ffdf99');
-      icon(c,4,985,47,36);
-      ink(c,String(g.coins),1035,48,21,gold, dark,2);
-      round(c,1089,26,100,44,22,panel,'#ffdf99');
-      icon(c,5,1108,47,37);
-      ink(c,g.bells+'/3',1150,48,21,'#fff',dark,2);
-      if (p.ward) icon(c,12,1182,66,30);
+        round(c,1089,26,100,44,22,panel,'#ffdf99');
+        icon(c,5,1108,47,37);
+        ink(c,g.bells+'/3',1150,48,21,'#fff',dark,2);
+        if (p.ward) icon(c,12,1182,66,30);
       }
       c.globalAlpha = 1;
       if (g.combo>=3) {

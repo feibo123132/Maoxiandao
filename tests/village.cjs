@@ -29,7 +29,7 @@ async function campaign(browser) {
 
   const key=code=>page.keyboard.press(code);
   const wait=s=>page.waitForSelector('main[data-state="'+s+'"]');
-  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Isle.SAVE_KEY)));
+  const saved=()=>page.evaluate(()=>new Isle.Archive(localStorage).read());
   const overflow=[];
   const inspect=async (s,photo=s)=>{
     await wait(s);
@@ -55,13 +55,14 @@ async function campaign(browser) {
     const [x,y]=await page.evaluate(id=>{
       const g=window.__game,npc=g.npcs.find(n=>n.id===id);
       const rect=document.querySelector('canvas#world').getBoundingClientRect();
-      return [rect.left+(npc.x-g.camera)*rect.width/1280,rect.top+(npc.y-60)*rect.height/720];
+      return [rect.left+(npc.x-g.camera)*rect.width/1280,rect.top+(npc.y-60-g.cameraY)*rect.height/720];
     },id);
     await page.mouse.click(x,y);
     await wait('dialogue');
   };
   try{
-    await inspect('title'); await click('village');await inspect('town','plaza');
+    await inspect('title');await click('village');await click('hero',2);
+    await page.locator('#role-name').fill('潮音');await click('createRole');await inspect('town','plaza');
     const plaza=await posts();
     await key('f');await inspect('dialogue','mayor');await click('accept','m0');await click('accept','d0');
     await back();await wait('town');
@@ -76,14 +77,14 @@ async function campaign(browser) {
     await click('residents');await inspect('folio','residents');
     assert.equal(await page.locator('.collection [data-action="locate"]').count(),20);
     await back();await wait('warp');
-    await click('teleport',1);await inspect('town','market'); await visit(1);
+    await click('teleport',1);await inspect('town','market');await click('warp');await click('building','mart');await visit(1);
     await click('service','store'); await inspect('stall','store');
     const before=await saved();await click('buyItem',1);
     const after=await saved();
     assert.equal(after.coins,before.coins-14);
     assert.equal(after.rpg.items[1],before.rpg.items[1]+1);
     await back();await back();await wait('town');
-    await walkTo(2);await inspect('town','orchard');await key('f');await wait('dialogue');
+    await walkTo(2);await inspect('town','orchard');await locate(2);
     await click('service','pets');await inspect('folio','pet-service');await back();await back();
     await locate(17);
     await click('service','garden');await inspect('activity','garden');
@@ -118,13 +119,14 @@ async function campaign(browser) {
     await back();await back();
     await locate(15);await click('service','music');await inspect('activity','music');
     await back();await back();
-    await walkTo(4);await inspect('town','academy');await key('f'); await wait('dialogue');
+    await walkTo(4);await inspect('town','academy');await locate(4);
     await click('service','rift');await inspect('stall','rift');await back();await back();
     await click('map');await inspect('map','chart');
+    assert.equal(await page.locator('[data-action="giants"]').count(),0);
     await click('chapter',8);await inspect('map','last');await click('chapter',0);
     // Use a known meadow encounter, independent of the random village mini-games.
-    await page.evaluate(()=>{window.__game.profile.rpg.seed=19;});
-    await click('stage',0);await click('hero',2);await inspect('select','party');
+    await page.evaluate(()=>{window.__game.profile.rpg.seed=12;});
+    await click('stage',0);await inspect('select','party');
     await click('start');await wait('play');
     await page.keyboard.down('d');
     await page.waitForFunction(()=>window.__game.nearWild());
@@ -139,35 +141,37 @@ async function campaign(browser) {
       await key('f');await wait('play');
     }
     assert.equal((await saved()).rpg.pets.filter(Boolean).length,2);
+    // Ensure the next ordinary loot roll succeeds before checking the equipment UI.
+    await page.evaluate(()=>{window.__game.profile.rpg.seed=2124;});
     await key('u');await page.waitForTimeout(166);await snap('v-fight');
     await page.keyboard.down('j');await page.waitForTimeout(1500);await page.keyboard.up('j');
     await key('b');await inspect('folio','drops');
     const a=await saved();
     assert.ok(a.rpg.gear.length>0);
-    await click('equip',a.rpg.gear[0].id);
+    const gear=a.rpg.gear[0];
+    await click('equip',gear.id);
     await back(); await wait('play');await key('Escape');await inspect('pause','pause');
     await click('village');await wait('town');
     assert.deepEqual(await posts(),plaza);
     await page.reload();await click('village');await wait('town');
     const loaded=await saved();
-    assert.equal(loaded.hero,2);assert.equal(loaded.rpg.worn[2],a.rpg.gear[0].id);
-    assert.equal(loaded.rpg.skills[0][0],1);
+    assert.equal(loaded.hero,2);assert.equal(loaded.rpg.worn[gear.slot ? gear.slot+3 : 2],gear.id);
+    assert.equal(loaded.rpg.skills[2][0],1);
     await page.setViewportSize({width:1024,height:600});
     await click('folio',3);await inspect('folio','compact-skills');
     // A second, late-game profile exercises full lists and one-time confirmations.
     await page.evaluate(()=>{
       const I=window.Isle;
-      const p=I.createProfile({coins:12048,hero:3,rpg:{lv:30,seed:77,ore:245,refine:[9,6,8,7],
+      const p=I.createProfile({coins:12048,hero:3,rpg:{lv:60,seed:77,ore:245,refine:[9,6,8,7],
         visits:[true,true,true,true,true],paths:[1,2,1,2],quest:{hearts:Array(20).fill(9)}}});
       for(const r of p.records) {r.stars=3;r.bells=3;r.time=80;}
       for(let i=0;i<I.RPG.PETS.length;i++) I.RPG.capture(p,i,i%5);
-      I.RPG.bond(p.rpg.pets[15],64);
+      I.RPG.bond(p.rpg.pets[15],I.RPG.petThreshold(I.RPG.EVOLVE_LEVEL));
       for(let i=0;i<100;i++) I.RPG.gearDrop(p,i%9,3,i===0 || i>=80?'legend':'foe');
       const a=p.rpg;
-      I.RPG.equip(a,a.gear[0].id,3);
-      for(let slot=1;slot<4;slot++) I.RPG.equip(a,a.gear.find(g=>g.slot===slot).id,3);
+      for(let slot=0;slot<4;slot++) I.RPG.equip(a,a.gear.find(g=>g.slot===slot).id,3);
       a.gear.find(g=>g.rank<2 && !a.worn.includes(g.id)).locked=true;
-      localStorage.setItem(I.SAVE_KEY,I.serializeProfile(p));
+      new I.Archive(localStorage).add('测试拳师',3,p);
     });
     await page.reload();
     await page.evaluate(()=>{
@@ -176,7 +180,8 @@ async function campaign(browser) {
     });
     await click('village');await wait('town');
     await click('folio',0);await inspect('folio','full-pack');
-    assert.equal(await page.locator('.gear-stats b').count(),6);
+    assert.equal(await page.locator('.gear-stats b').count(),7);
+    assert.match(await page.locator('.gear-stats').innerText(),/攻速/);
     assert.equal(await page.locator('[data-action="inspect"]').count(),100);
     await click('inspect',100);await click('recycle',100);await inspect('confirmGear','rare');
     await back();assert.equal((await saved()).rpg.gear.length,100);
@@ -191,12 +196,17 @@ async function campaign(browser) {
     assert.equal(await page.locator('.pet-forms .active b').innerText(),'游云苍龙');
     await click('folio',3);await click('path',1);await click('learn',2);
     assert.equal((await saved()).rpg.paths[3],1);
-    await click('lookHero',2);await inspect('folio','full-talents');await click('path',2);
-    assert.equal((await saved()).rpg.paths[2],2);
+    assert.equal(await page.locator('[data-action="lookHero"]').count(),0);
+    await inspect('folio','full-talents');await click('path',2);
+    assert.equal((await saved()).rpg.paths[3],2);
     await back();await wait('town');
     const registry=[];
     for(let i=0;i<5;i++) {
       await walkTo(i);
+      for(const [id,x,y] of await posts()) registry[id]=[id,x,y];
+    }
+    for(const room of await page.evaluate(()=>Isle.ROOMS.map(h=>h.key))) {
+      await click('warp');await click('building',room);await wait('town');
       for(const [id,x,y] of await posts()) registry[id]=[id,x,y];
     }
     for(let id=0;id<20;id++) {
@@ -213,6 +223,26 @@ async function campaign(browser) {
         assert.equal((await saved()).rpg.refine[0],10);await back();
       }
       await back();await wait('town');
+    }
+    await click('map');await inspect('map','giants-map');
+    await click('giants');await inspect('giants');
+    for(const kind of ['furnace','crescent']) {
+      await click('giant',kind);await wait('play');
+      await page.evaluate(()=>{window.__game.players[0].hp=0;});
+      await wait('defeat');await click('retry');await wait('play');
+      await page.waitForFunction(()=>window.__game.boss?.state==='warn');
+      await snap('v-'+kind);
+      assert.equal(await page.evaluate(()=>window.__game.boss.kind),kind);
+      await page.evaluate(()=>{
+        const g=window.__game;
+        g.hurtEnemy(g.boss,g.players[0],100000,'pet');
+      });
+      await inspect('clear',kind+'-clear');
+      if(kind==='furnace') await click('giants');
+      else {
+        await click('restart');await wait('play');
+        assert.equal(await page.evaluate(()=>window.__game.boss.kind),kind);
+      }
     }
     assert.deepEqual(errors,[]);
     assert.deepEqual(overflow,[]);

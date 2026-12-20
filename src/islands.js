@@ -29,6 +29,15 @@
     panda:{name:'青竹宗师',sheet:'titans',row:1,hp:4000,w:238,h:218,damage:28,boss:true,hint:'竹叶会回旋，闪过突进再反击。'},
     void:{name:'蚀星骑士',sheet:'titans',row:2,hp:4940,w:258,h:232,damage:30,boss:true,hint:'星门会回放旧招，留意剑光和地面。'}
   });
+  const GIANTS={
+    furnace:{name:'熔日巨人',dungeon:'焚天锻炉',landscape:5,row:0,hp:60000,damage:82,
+      moves:{impact:'裂地重拳 · 跳过震波',crater:'陨山飞坠 · 离开落点',kiln:'合炉 · 跳过岩浆'}},
+    crescent:{name:'霜月巨人',dungeon:'寒月王庭',landscape:4,row:1,hp:64000,damage:78,
+      moves:{eclipseIce:'月蚀冰幕 · 交替换道',pincer:'双月夹击 · 跳过低轨',frostHunt:'追魂冰枪 · 持续横移'}}
+  };
+  for(const [kind,def] of Object.entries(GIANTS)) {
+    MONSTERS[kind]={...def,sheet:'giants',boss:true,giant:true,w:380,h:368,speed:175};
+  }
   const notes=[
     '第一枚铜铃，是村长拿一壶苹果酒向铁匠换来的。','猪蹄印旁有行小字，山路很滑，请慢走。',
     '发光的并非萤火虫，是它们在交换昨夜的梦。','蝶后在水面写了两个月亮，怕旅人独自走夜路。',
@@ -43,18 +52,25 @@
     '石柱上被雷劈掉的名字是青竹。他和柯伯曾是搭档。','星海里的路标会慢慢长大，最后变成新的浮岛。',
     '骑士把每封迷路的信收在盔甲里，难怪它那么重。','最后一封信写着，星星可以晚一点回家，灯会一直亮着。'
   ];
+  const bossScales=[2.25,2.8,3.05,3.1,3.4,3.75,4.05,4.3,4.5];
+  const bossLoot=[
+    {rank:1,slots:[0,1]}, {rank:1,slots:[2,3]},
+    {rank:2,slots:[2,3]}, {rank:2,slots:[0,1]},
+    {rank:3,slots:[1]}, {rank:3,slots:[2,3]}, {rank:3,slots:[0]},
+    {rank:4,slots:[2,3]}, {rank:4,slots:[0,1]}
+  ];
   const REGIONS=[
     [1,'king',['sprout','pig','bee'],'风车转过麦田，红伞菇托你跃上山道。'],
-    [4,'moth',['shroom','fawn'],'绕过荧光蘑菇，在树冠间避开月雷。'],
-    [6,'dragon',['knight','lion'],'残破的浮桥上，听雷声穿过守钟石像。'],
-    [7,'shell',['crab','jelly'],'抓住退潮时机换气，击碎水晶救出伙伴。'],
-    [11,'bear',['cub','snowlet'],'冰道上反向刹车，赶在暴雪前传递灯火。'],
-    [14,'golem',['newt','beetle'],'守住矿灯，靠近蓝晶泉散去熔炉热量。'],
-    [17,'owl',['drone','hare'],'搭乘升降台，错开摆锤，点亮三道时环。'],
-    [20,'panda',['tanuki','crane'],'借风柱连续起跳，守住山门再上竹峰。'],
-    [23,'void',['wisp','whale'],'重力变轻，越过浮岛，打破三座星牢。']
+    [7,'moth',['shroom','fawn'],'绕过荧光蘑菇，在树冠间避开月雷。'],
+    [13,'dragon',['knight','lion'],'残破的浮桥上，听雷声穿过守钟石像。'],
+    [20,'shell',['crab','jelly'],'抓住退潮时机换气，击碎水晶救出伙伴。'],
+    [26,'bear',['cub','snowlet'],'冰道上反向刹车，赶在暴雪前传递灯火。'],
+    [33,'golem',['newt','beetle'],'守住矿灯，靠近蓝晶泉散去熔炉热量。'],
+    [40,'owl',['drone','hare'],'搭乘升降台，错开摆锤，点亮三道时环。'],
+    [47,'panda',['tanuki','crane'],'借风柱连续起跳，守住山门再上竹峰。'],
+    [54,'void',['wisp','whale'],'重力变轻，越过浮岛，打破三座星牢。']
   ].map(([level,boss,species,landscape],area)=>({
-    area,name:ISLES[area],level,boss,species,landscape,first:area<3 ? area*2 : area*3-3,count:area<3 ? 2 : 3
+    area,name:ISLES[area],level,boss,bossScale:bossScales[area],bossLoot:bossLoot[area],species,landscape,first:area*5,count:5
   }));
   Object.assign(MONSTERS,{
     fawn:{name:'灯芽鹿',sheet:'gale',row:2,hp:67,w:74,h:78,damage:12,speed:119,hint:'低头后短跃，远处射出一盏萤灯。'},
@@ -137,8 +153,33 @@
     ['最后的归途','eclipse','避开紫色星门。蚀星骑士半血后会逆序回放你的脚步。','abknhoefigcdjmlh','26b','0210303210102300']
   ];
 
-  function makeStage([name,mode,line,path,bellsAt,foes],index) {
-    const region=Math.floor(index/3), area=3+region, {species,boss}=REGIONS[area];
+  const sideRoutes=[
+    ['麦浪小径','beacon','跳上高台碰亮三枚风羽，集齐可获得装备。','aibdk','023','01201','稻草人总是朝东站着，好让早起的人第一个看见它的笑脸。'],
+    ['风车磨坊','gust','青色风柱托住落脚点，在风里可以再次起跳。','mbidga','135','020121','磨坊的叶片转一圈，山下的面包就多鼓起一分。'],
+    ['暮灯牧场','relay','触碰三道时环，接力成功可得额外装备。','akbidha','135','0121020','送信的孩子说，草地上的每盏灯都记得一个门牌号。'],
+    ['流萤栈道','beacon','到高枝上点亮风羽，每一枚都能恢复魔力。','adgkbim','135','0101010','湖畔的萤火排成两行，一行送客，一行接人。'],
+    ['鹿影水潭','rescue','绕过鹿角的灯火，打碎两座困住萤火虫的水晶。','abinodka','146','01001011','鹿角挂满了从湖上捞回来的月亮碎片。'],
+    ['夜菇哨站','siege','清除两处蘑菇哨站的守卫，通向月影湖。','magdibhn','135','00110101','守夜人给每个树洞都放了毯子，第二天只剩一堆蘑菇。'],
+    ['风哨断桥','gust','借上升气流重整跳跃，跨过长桥。','mhgcbekad','147','011010101','塔顶的风用三声长哨叫醒守钟人。'],
+    ['积雨云台','storm','雷云会瞄准你的位置，红圈收紧前离开。','abdgjbnik','157','101101001','这片云爱收集亮闪闪的东西，连铁匠的新勺子也不放过。'],
+    ['石狮关隘','siege','守住桥头和钟塔入口，小心石狮的地波。','akdihnelom','158','0101100101','雷雨前石狮会把爪子叠起来，捂住躲在下面的幼鸟。'],
+    ['螺灯浅滩','beacon','沿高处拾取风羽，小心水母吐出的气泡。','aklnjbgohi','148','0101100101','船长听见灯塔在唱歌，凑近一看，原来是住在灯里的海螺。'],
+    ['沉船鸣钟','siege','在甲板上击退两批守卫，小心折返的浪花。','ahbocijdgnk','258','11010010101','沉船的钟响了三次，才有第四只小船找到回港的方向。'],
+    ['冻果林','rescue','雪球会落到身后，打破冰晶救出伙伴。','mhegbliack','148','0010110100','一枚热腾腾的红薯，让巡山人和白熊成了朋友。'],
+    ['碎冰峡谷','snow','穿过冰雹落区，提前观察霜翼夜枭的俯冲。','akcinbdmghlo','259','011001001010','雪花飘落的那一刻，雪原上所有的灯一齐亮了。'],
+    ['红铜索桥','relay','穿过三道光环，在甲虫冲锋后越过它。','ageblimohdck','259','100100110110','铁匠做了一把不会烫嘴的勺子，只可惜它一遇热就飞走。'],
+    ['淬火深井','heat','靠近蓝晶泉降温，炼炉的热度会持续上升。','mgbankicfeold','269','0010110101100','矿道里最珍贵的东西，是等在出口的一碗热汤。'],
+    ['错刻月台','rescue','打破水晶放出乘客，齿轮飞走后还会回来。','abnheglkocidm','269','0110100010110','月台的长椅只在整点露面，总有人在椅背上留下一朵花。'],
+    ['午夜检修廊','siege','抢回钟楼的两处控制台，留意高低双炮。','majgobinkfehld','26a','01001101010111','修表师把钟拨慢了一分钟，好让孩子赶上末班车。'],
+    ['空竹小径','beacon','从竹梢寻回三枚风羽，俯冲前先看丹顶风鹤收翅。','agbhmkinfodlej','269','10110010100110','劈开竹节，里面竟藏着去年夏天的一阵蝉鸣。'],
+    ['踏风石桥','relay','踏过峡谷的三道时环，留意回旋叶归途。','mjbegdhnlcioak','37b','10010101101001','风吹过竹桥时，连桥下的水都跟着打起拍子。'],
+    ['逆光航线','eclipse','紫色星门会在脚下打开，跑过星尘去找回信件。','amejcgknobfhidl','37b','110100110010011','失重的邮袋翻了个身，星星也想跟着去一趟风铃村。'],
+    ['归钟前夜','siege','守住最后两盏归航灯，星泡分裂前离开。','mekajdnoflbhicg','36c','101101011010010','钟楼的倒影渐渐清晰，塔顶有盏灯一闪一闪地等着人。']
+  ];
+
+  function makeStage([name,mode,line,path,bellsAt,foes],area,part) {
+    const {species,boss,first}=REGIONS[area];
+    const index=first+part;
     const ground=[],shelves=[],bells=[],springs=[],chests=[],enemies=[],hazards=[],markers=[];
     let x=0,camp=0;
     for(let i=0;i<path.length;i++) {
@@ -151,35 +192,57 @@
       if(bellsAt.includes(i.toString(16))) bells.push([high[0]+high[2]/2,high[1]-60]);
       else if(i%3===1 || i===path.length-1) chests.push([high[0]+high[2]/2,high[1]]);
       if(i===Math.floor(path.length/2)) camp=x+91;
-      const kind=species[Number(foes[i])%2];
+      const kind=species[Number(foes[i])%species.length];
       enemies.push([kind,Math.round(x+w*(i===0 ? .71 : .57))]);
       if(i && w>800) enemies.push([species[Number(kind===species[0])],x+w-99]);
-      if(i%3===2) enemies.push([species[(region+i)%2],high[0]+high[2]/2,high[1]]);
+      if(i%3===2) enemies.push([species[(area+i)%species.length],high[0]+high[2]/2,high[1]]);
       if(i && i%2===1 && ['heat','snow','vent','eclipse','clock'].includes(mode)) hazards.push(x+w*.38);
       markers.push([x+w*.5,y]);
       x+=w+gap;
     }
     ground.push([x,584,1630]);
-    const finish=index%3===2 ? {boss} :
+    const finish=part===4 ? {boss} :
       {finish:[[species[0],580],[species[1],772],[species[1],1085],[species[0],938]]};
     const deck=[['swift','guard','thunder'],['luck','ember','frost'],['guard','frost','swift'],
       ['thunder','guard','ember'],['frost','swift','luck'],['thunder','luck','guard']];
     return {name,area,line,ground,shelves,bells,chests,springs,camp,charms:deck[index%6],enemies,
       hazards,markers,mode,...finish};
   }
-  STAGES.push(...plans.map(makeStage));
+  // Keep stable references to the original six routes and the subsequent 18 islands for old saves.
+  const originals=STAGES.splice(0);
+  originals.push(...plans.map((plan,i)=>makeStage(plan,3+Math.floor(i/3),i%3*2)));
+  const oldNotes=notes.splice(0),legacyStages=[];
+  let next=0;
+  for(const {area,first,count} of REGIONS) {
+    for(let part=0;part<count;part++) {
+      if(part===0 || part===4 || part===2 && area>=3) {
+        const i=legacyStages.length;
+        legacyStages.push(first+part);
+        STAGES.push(originals[i]);
+        notes.push(oldNotes[i]);
+      } else {
+        const plan=sideRoutes[next++];
+        STAGES.push(makeStage(plan,area,part));
+        notes.push(plan[6]);
+      }
+    }
+  }
   for(const [index,stage] of STAGES.entries()) {
     const region=REGIONS[stage.area], part=index-region.first;
     stage.minLevel=region.level;
+    stage.part=part;
+    stage.kind=stage.boss?'首领':({beacon:'风羽',rescue:'救援',relay:'接力',siege:'据点',gust:'风柱',
+      tide:'潮汐',ice:'冰道',snow:'风雪',vent:'喷发',heat:'熔炉',clock:'机关',float:'浮空',
+      storm:'雷暴',eclipse:'星门'})[stage.mode] || (part?'探险':'初探');
     const populate=(group,guards=false)=>group.map(([original,...at],i)=>{
       const local=region.species;
       const kind=local.includes(original) ? original : local[1];
-      const grown=part>0 && (guards ? i===0 || i===2 :
-        stage.boss ? i%3!==1 : i%3===1);
+      const grown=part>0 && (guards ? i===0 || part>=2 && i===2 :
+        part===4 ? i%3!==1 : part===3 ? i%2===1 : i%(part===1?5:3)===1);
       return [grown ? MONSTERS[kind].adult : kind,...at];
     });
     stage.enemies=populate(stage.enemies);
     if(stage.finish) stage.finish=populate(stage.finish,true);
   }
-  Object.assign(I,{TECH,REGIONS,ISLES,chapterCode,notes});
+  Object.assign(I,{TECH,REGIONS,ISLES,chapterCode,notes,legacyStages,GIANTS});
 })();

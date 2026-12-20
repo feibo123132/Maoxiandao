@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { buildSite } = require('../tools/site.cjs');
+const { buildSite, soundtrackFiles } = require('../tools/site.cjs');
 
 test('Pages build resolves resources under the repository path', t => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'isle-'));
@@ -23,5 +23,8 @@ test('Pages build resolves resources under the repository path', t => {
     assert.ok(url.href.startsWith(base.href), ref);
     assert.ok(fs.existsSync(path.join(out, url.pathname.slice(base.pathname.length))), ref);
   }
-  assert.ok(fs.readdirSync(path.join(out, 'assets')).every(name => name.endsWith('.webp')));
+  assert.ok(fs.readdirSync(path.join(out, 'assets')).every(name => name==='music' || name.endsWith('.webp')));
+  for (const track of soundtrackFiles()) {
+    assert.equal(fs.statSync(path.join(out,track)).size,fs.statSync(path.join(__dirname,'..',track)).size);
+  }
 });

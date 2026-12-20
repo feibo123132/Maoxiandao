@@ -8,9 +8,9 @@
       move:'流星雨', detail:'朝面前平射，跳射对空。流星雨覆盖出手时的前方区域。'}
   ];
   const DIFFICULTIES = [
-    {name:'轻松', health:.78, damage:.6, hint:'怪物伤害降低 40%，适合初次冒险'},
-    {name:'经典', health:1, damage:1, hint:'标准生命与伤害，推荐从这里出发'},
-    {name:'挑战', health:1.25, damage:1.36, hint:'敌人更强，通关金币额外增加 50%'}
+    {name:'轻松', mobHealth:1.25, bossHealth:.78, damage:.6, hint:'怪物伤害降低 40%，适合初次冒险'},
+    {name:'经典', mobHealth:1.6, bossHealth:1, damage:1, hint:'标准生命与伤害，推荐从这里出发'},
+    {name:'挑战', mobHealth:2, bossHealth:1.25, damage:1.36, hint:'敌人更强，通关金币额外增加 50%'}
   ];
   const MONSTERS = {
     sprout: {name:'芽芽冻', sheet:'beasts', row:0, hp:46, w:63, h:62, damage:9, speed:64, hint:'近身跳扑，远处吐籽。看准虚线跳开。'},

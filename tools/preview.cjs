@@ -14,30 +14,49 @@ const out=path.resolve(__dirname,'../tests/output');
 const url=pathToFileURL(path.resolve(__dirname,'../风铃岛.html')).href;
 
 const scenes=[
-    {still:'title',ticks:119},
-    {district:0,hero:0,ticks:210},
-    {still:'mayor',district:0,ticks:133},
-    {district:1,hero:2,pet:0,ticks:178},
-    {still:'store',district:1,ticks:104},
-    {still:'pets',district:2,ticks:104},
-    {still:'skills',district:2,ticks:105},
-    {still:'gear',district:2,ticks:104},
-    {route:7,hero:1,pet:3,ticks:295},
-    {stage:0,hero:0,ticks:241},
-    {stage:6,hero:2,level:10,pet:6,ticks:280},
-    {stage:15,hero:1,level:17,pet:11,ticks:272},
-    {stage:14,hero:3,level:17,pet:9,battle:true,ticks:292},
-    {stage:23,hero:0,level:26,pet:15,battle:true,ticks:379},
-    {district:4,hero:1,pet:1,ticks:175},
-    {still:'title',ticks:111}
-  ];
+  {still:'title',ticks:112},
+  {still:'create',ticks:154},
+  {district:0,hero:0,ticks:199},
+  {still:'mayor',district:0,ticks:129},
+  {still:'warp',district:0,ticks:104},
+  {district:1,hero:0,ticks:133,door:true},
+  {district:1,room:'mart',hero:0,ticks:206},
+  {still:'store',district:1,ticks:116},
+  {stage:0,hero:0,ticks:241},
+  {still:'gear',district:1,ticks:125},
+  {still:'fitting',district:1,ticks:153},
+  {district:1,room:'smithy',hero:0,rank:2,level:17,ticks:154},
+  {still:'roster',ticks:128},
+  {district:2,room:'nursery',hero:0,rank:2,level:17,pet:6,ticks:165},
+  {still:'pets',district:2,ticks:126},
+  {still:'skills',district:2,ticks:122},
+  {still:'map',district:2,ticks:129},
+  {route:7,hero:1,rank:3,level:48,pet:3,ticks:266},
+  {stage:13,hero:2,rank:2,level:17,pet:6,ticks:251},
+  {stage:15,hero:1,rank:2,level:21,pet:11,ticks:248},
+  {stage:29,hero:3,rank:3,level:38,pet:9,battle:true,ticks:314},
+  {stage:44,hero:0,rank:4,level:60,pet:15,battle:true,ticks:352},
+  {district:4,hero:0,rank:4,level:60,pet:15,ticks:179},
+  {still:'title',ticks:118}
+];
+const frames=scenes.reduce((total,scene)=>total+scene.ticks,0);
 
 function recordingProfile(I,scene) {
   const hero=scene.hero || 0;
-  const profile=I.createProfile({hero,rpg:{seed:49171,lv:scene.level || 1}});
+  const profile=I.createProfile({name:I.HEROES[hero].name,hero,rpg:{seed:49171,lv:scene.level || 1}});
+  if(scene.rank!==undefined) {
+    for(let slot=0;slot<4;slot++) {
+      const id=++profile.rpg.serial;
+      profile.rpg.gear.push({id,slot,rank:scene.rank,area:0,job:hero,affix:3,locked:false});
+      I.RPG.equip(profile.rpg,id,hero);
+    }
+  }
   if(scene.pet!==undefined) {
     I.RPG.capture(profile,scene.pet,2);
     profile.rpg.pet=scene.pet;
+  }
+  if(scene.room==='nursery') {
+    for(const id of [0,2,5,8]) I.RPG.capture(profile,id,2);
   }
   return profile;
 }
@@ -59,17 +78,17 @@ function checkScenes() {
   }
 }
 
-async function setup(scenes) {
+async function setup({scenes,frames}) {
   const {Renderer,Sound,Input,createProfile}=window.Isle;
   await Promise.all(Object.values(Isle.art.images).map(img=>img.decode()));
   const prefs=createProfile().prefs;
   new Input(prefs);
   const canvas=document.querySelector('#world');
   const renderer=new Renderer(canvas,prefs);
-  const ctx=new OfflineAudioContext(1,48000*60,48000);
+  const ctx=new OfflineAudioContext(1,frames*800,48000);
   const Audio=window.AudioContext;
   window.AudioContext = function(){ return ctx; };
-  const audio=new Sound(prefs);
+  const audio=new Sound(prefs,{recordings:false});
   audio.open();
   window.AudioContext=Audio;
   clearInterval(audio.timer);
@@ -82,7 +101,13 @@ async function setup(scenes) {
   }});
   function tick() {
     if(g.town) {
-      g.step([{right:age>=24 && age<Math.min(125,scenes[clip].ticks-30),jump:age===53}]);
+      const scene=scenes[clip],start=scene.room==='mart'?55:21;
+      const moving=age>=start && age<scene.ticks-38;
+      const input=scene.door ? {right:moving && g.x<438,up:moving && g.y>564} :
+        scene.room==='nursery' ? {right:moving && age>60 && g.x<848,down:moving && g.y<582} :
+        scene.room ? {left:moving && g.x>288,up:moving && age>start+62 && g.y>459} :
+        {right:moving,up:age>=58 && age<91,down:age>=118 && age<145};
+      g.step([input]);
       return;
     }
     if(g.status==='charm') g.takeCharm(g.level.charms.at(-1));
@@ -91,10 +116,11 @@ async function setup(scenes) {
   function begin(scene) {
     age=tail=stop=0;
     const profile=window.recordingProfile(Isle,scene);
-    if(scene.still==='title') {g=null;audio.scene('title');return;}
+    if(scene.still && scene.district===undefined) {g=null;audio.scene('title');return;}
     if(scene.district!==undefined) {
       g=new Isle.Town(profile,scene.district);
-      if(!scene.still) g.travel(scene.district,380);
+      if(scene.room) g.enter(scene.room);
+      else if(!scene.still) g.travel(scene.district,scene.door?223:384,scene.door?764:788);
       renderer.begin(g);
       audio.scene('town',g);
       if(scene.still) audio.play('click');
@@ -122,7 +148,7 @@ async function setup(scenes) {
   };
   begin(scenes[0]);
   window.capture = () => {
-    if (frame>=3500) throw Error('Capture timed out');
+    if (frame>=frames) throw Error('Capture timed out');
     const scene=scenes[clip];
     if(scene.still) {
       renderer.c.drawImage(stills[scene.still],0,0,1280,720);
@@ -179,45 +205,69 @@ async function captureMenus(page) {
     stills[id]='data:image/png;base64,'+png.toString('base64');
   };
   const click=(id,val)=>page.locator('[data-action="'+id+'"]'+(val===undefined?'':'[data-value="'+val+'"]')).filter({visible:true}).last().click();
-  // Prepare a midgame character only in the recording browser's temporary storage.
-  await page.evaluate(()=>{
-    const I=window.Isle, p=I.createProfile({hero:2,coins:1670,rpg:{lv:14,seed:49171,ore:68,visits:[true]}});
-    for(let i=0;i<12;i++) p.records[i]={stars:3,bells:3,time:100};
-    for(let i=0;i<15;i++) I.RPG.gearDrop(p,4,2,i===12?'legend':'foe');
-    for(let id=0;id<10;id++) I.RPG.capture(p,id,id%5);
-    p.rpg.pet=6;p.rpg.paths[2]=1;
-    p.rpg.skills[2]=[3,4,3,1,2,0,1,0];
-    localStorage.setItem(I.SAVE_KEY,I.serializeProfile(p));
-  });
-  await page.reload();
-  await page.evaluate(()=>Promise.all(Object.values(Isle.art.images).map(i=>i.decode())));
+  const escape=()=>page.keyboard.press('Escape');
+  const wait=s=>page.waitForSelector('main[data-state="'+s+'"]');
+  const art=()=>page.evaluate(()=>Promise.all(Object.values(Isle.art.images).map(i=>i.decode())));
+  await art();
   await snap('title');
-  await click('village');await page.keyboard.press('f');
-  await page.waitForSelector('.dialogue');await snap('mayor');await page.keyboard.press('Escape');
+  await click('village');await click('hero',0);
+  await page.locator('#role-name').fill('洛风');await snap('create');
+  await click('createRole');await wait('town');await page.keyboard.press('f');
+  await wait('dialogue');await snap('mayor');await escape();
+  await click('warp');await snap('warp');await click('building','mart');await wait('town');
+  await page.mouse.click(236,302);await wait('stall');await snap('store');
+  // Each progress sample belongs to its own demo character, only in this temporary context.
+  await page.evaluate(()=>{
+    const I=window.Isle,archive=new I.Archive(localStorage);
+    const start=archive.active,p=archive.read(),r=p.rpg;
+    p.coins=1670;r.lv=17;r.ore=68;r.seed=49171;
+    for(let i=0;i<13;i++) p.records[i]={stars:3,bells:3,time:100};
+    for(let i=0;i<15;i++) I.RPG.gearDrop(p,2,0);
+    for(const item of r.gear.slice(0,4)) {
+      item.area=0;item.rank=2;item.affix=3;
+      I.RPG.equip(r,item.id,0);
+    }
+    I.RPG.equip(r,1,0);
+    for(let id=0;id<10;id++) I.RPG.capture(p,id,id%5);
+    r.pet=6;r.paths[0]=1;r.skills[0]=[4,4,3,1,2,1,1,0];
+    archive.write(p);
+    for(const h of [2,1]) {
+      const extra=window.recordingProfile(I,{hero:h,rank:h===2?3:1,level:h===2?34:9});
+      for(let i=0;i<(h===2?26:6);i++) extra.records[i].stars=3;
+      archive.add(extra.name,h,extra);
+    }
+    archive.use(start);
+  });
+  await page.reload();await art();
+  await click('village');await wait('town');
+  await click('warp');await click('building','smithy');await wait('town');
+  await click('folio',0);await click('inspect',1);await snap('gear');
+  await click('fitting',1);await snap('fitting');
+  await click('applyOutfit',1);await escape();
+  await click('home');await click('roster');await snap('roster');await escape();
+  await click('village');await wait('town');
   await click('folio',2);await snap('pets');
-  await click('folio',3);await snap('skills');
-  await click('folio',0);await snap('gear');
-  await page.keyboard.press('Escape');
-  await click('warp');await click('teleport',1);
-  await page.keyboard.press('f');await click('service','store');await snap('store');
+  await click('folio',3);await snap('skills');await escape();
+  await click('map');await click('chapter',2);await snap('map');
   await page.reload();
   return stills;
 }
 
 async function record(page) {
   await page.goto(url);
+  await page.evaluate('window.recordingProfile='+recordingProfile.toString());
   const stills=await captureMenus(page);
   await page.evaluate(['(() => {',decide.toString(),collect.toString(),sail.toString(),deliver.toString(),
     'window.collectInput=sail;window.postInput=deliver;','})()'].join('\n'));
   await page.evaluate('window.recordingProfile='+recordingProfile.toString());
-  await page.evaluate(setup,scenes);
+  await page.evaluate(setup,{scenes,frames});
   await page.evaluate(stills=>window.loadStills(stills),stills);
   const ffmpeg=spawn('ffmpeg',['-y','-loglevel','error','-f','mjpeg','-framerate','60',
     '-i','pipe:0','-an','-c:v','libx264','-pix_fmt','yuv420p','-threads','4','-preset','fast',
     '-crf','19','-g','120','frames.mp4'],{cwd:out,windowsHide:true,stdio:['pipe','ignore','inherit']});
   const exit=once(ffmpeg,'close');
   try {
-    for (let n=1;n<=3500;n++) {
+    for (let n=1;n<=frames;n++) {
       const {jpeg,done}=await page.evaluate(()=>window.capture());
       if(!ffmpeg.stdin.write(Buffer.from(jpeg,'base64'))) await once(ffmpeg.stdin,'drain');
       if(n%180===0 || done) console.log('Rendered',n,'frames');

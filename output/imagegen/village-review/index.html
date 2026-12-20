@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>风铃岛 · 村庄选图</title>
+<style>
+:root { color-scheme: light; --paper:#f7f1e5; --surface:#fffaf1; --ink:#283e37; --soft:#596b5f; --line:#d8cfbf; --green:#2f5b49; font-family:"Microsoft YaHei UI","PingFang SC",sans-serif; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); background:var(--paper); }
+button,a,input { -webkit-tap-highlight-color:transparent; }
+button { color:inherit; font:inherit; cursor:pointer; }
+a { color:var(--green); text-underline-offset:4px; }
+:focus-visible { outline:3px solid #b16a43; outline-offset:3px; }
+header { max-width:1440px; margin:auto; padding:2.4rem clamp(1.25rem,5.2vw,5rem) 2.25rem; }
+h1,h2,h3 { margin:0; font-family:"Songti SC","STSong","SimSun",serif; }
+h1 { font-size:clamp(2.05rem,5vw,4rem); letter-spacing:.055em; }
+h2 { font-size:clamp(1.55rem,3vw,2.3rem); }
+h3 { font-size:1.25rem; letter-spacing:.04em; }
+header p { max-width:46rem; line-height:1.8; margin:.65rem 0 1.25rem; color:var(--soft); }
+.feature { display:block; padding:0; border:0; border-radius:.75rem; background:#dcdfca; width:100%; overflow:hidden; text-align:left; }
+.feature img { display:block; width:100%; aspect-ratio:2.70; object-fit:cover; }
+nav { position:sticky; z-index:1; top:0; background:var(--paper); border-block:1px solid var(--line); }
+.navInner { max-width:1440px; margin:auto; padding:.8rem clamp(1.25rem,5.2vw,5rem); display:flex; gap:.7rem 1.2rem; align-items:center; flex-wrap:wrap; }
+.navInner a { white-space:nowrap; font-weight:650; text-decoration:none; }
+.navInner .selection { margin-left:auto; white-space:nowrap; display:flex; gap:.65rem; align-items:center; }
+.button { display:inline-block; padding:.47rem .85rem; border:1px solid var(--green); border-radius:.42rem; color:var(--green); background:var(--surface); text-decoration:none; font-size:.88rem; }
+.button.primary { background:var(--green); color:white; }
+.button:disabled { opacity:.6; cursor:default; }
+main { padding:.25rem clamp(1.25rem,5.2vw,5rem) 3rem; max-width:1440px; margin:auto; }
+section { margin:2.4rem 0 3.3rem; scroll-margin-top:5.4rem; }
+.intro { margin:0 0 1rem; display:flex; gap:.55rem 1rem; align-items:baseline; flex-wrap:wrap; }
+.intro p { margin:0; color:var(--soft); line-height:1.65; }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.15rem; }
+#ground .grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.card { min-width:0; overflow:hidden; background:var(--surface); border:1px solid var(--line); border-radius:.7rem; }
+.card:has(input:checked) { border-color:var(--green); box-shadow:0 0 0 1px var(--green); }
+.picture { display:block; width:100%; border:0; border-bottom:1px solid var(--line); padding:0; text-align:left; background:#ede6d9; }
+.picture img { display:block; width:100%; aspect-ratio:2.7; object-fit:contain; }
+#room .picture img { aspect-ratio:1.7778; }
+#ground .picture img { aspect-ratio:3; }
+.cardBody { padding:1rem; }
+.cardBody p { margin:.4rem 0 .8rem; font-size:.91rem; line-height:1.65; color:var(--soft); }
+.controls { display:flex; align-items:center; gap:.7rem 1rem; flex-wrap:wrap; }
+.controls label { display:flex; align-items:center; gap:.45rem; font-size:.88rem; }
+input[type=checkbox] { accent-color:var(--green); inline-size:1.1rem; block-size:1.1rem; }
+footer { color:var(--soft); max-width:1440px; margin:auto; padding:1rem clamp(1.25rem,5.2vw,5rem) 2.5rem; border-top:1px solid var(--line); }
+dialog { padding:0; width:min(94vw,1190px); max-height:92dvh; border:1px solid var(--line); background:var(--paper); color:inherit; border-radius:.75rem; overflow:auto; }
+dialog::backdrop { background:#17251de3; }
+.dialogHead { display:flex; gap:1rem; justify-content:space-between; flex-wrap:wrap; align-items:center; padding:1rem 1.2rem; border-bottom:1px solid var(--line); }
+.dialogHead h2 { font-size:1.45rem; }
+.dialogActions { display:flex; gap:.6rem; }
+.compare { display:grid; grid-template-columns:1fr; gap:1rem; padding:1rem 1.2rem 1.2rem; }
+.compare.both { grid-template-columns:repeat(2,minmax(0,1fr)); }
+figure { margin:0; min-width:0; }
+figure img { width:100%; max-height:70vh; object-fit:contain; display:block; border-radius:.45rem; background:#e8e4d7; }
+figcaption { display:flex; gap:1rem; justify-content:space-between; margin:0 0 .45rem; color:var(--soft); font-size:.86rem; }
+#chosen { width:min(36rem,92vw); }
+#chosen form { margin:0; }
+#chosen textarea { display:block; resize:vertical; width:calc(100% - 2.4rem); min-height:10rem; margin:1rem 1.2rem .6rem; padding:.7rem; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:.4rem; }
+#chosen p { margin:.6rem 1.2rem 1.2rem; color:var(--soft); }
+@media (max-width:760px) {
+  header { padding-top:1.55rem; }
+  section { scroll-margin-top:8rem; }
+  .grid,#ground .grid,.compare.both { grid-template-columns:1fr; }
+  .navInner .selection { margin-left:0; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>风铃岛 · 村庄选图</h1>
+  <p>五条街景、八间房屋，以及三张独立路面。打开大图可以和游戏里现用的画面对照，勾选你愿意留下的候选。</p>
+  <button type="button" data-view="plaza" class="feature" aria-label="查看风铃广场大图">
+    <img src="plaza.png" alt="手绘绘本风的风铃广场，晨光下的钟楼、树屋邮局和石质喷泉">
+  </button>
+</header>
+<nav aria-label="场景分类"><div class="navInner">
+  <a href="#street">街区外景</a><a href="#room">房屋室内</a><a href="#ground">独立路面</a>
+  <div class="selection"><output id="count" aria-live="polite">已选 0 张</output><button type="button" class="button primary" id="show-chosen" disabled>查看选图清单</button></div>
+</div></nav>
+<main>
+  <section id="street"><div class="intro"><h2>街区外景</h2><p>点开图片可查看门洞、建筑比例和路缘。</p></div><div class="grid"></div></section>
+  <section id="room"><div class="intro"><h2>房屋室内</h2><p>每间房各有一张背景，地板留给人物和宠物。</p></div><div class="grid"></div></section>
+  <section id="ground"><div class="intro"><h2>独立路面</h2><p>分别接在日间街区、码头和星院外景下方。</p></div><div class="grid"></div></section>
+</main>
+<footer><a href="PROMPTS.md">生成提示词与图像规格</a></footer>
+<dialog id="preview" aria-labelledby="preview-title">
+  <div class="dialogHead"><h2 id="preview-title"></h2><div class="dialogActions"><button class="button" id="toggle-original" type="button" aria-pressed="false">对照当前图</button><form method="dialog"><button class="button" autofocus>关闭</button></form></div></div>
+  <div class="compare" id="compare">
+    <figure><figcaption><span>候选图 <span id="size"></span></span><a id="open-file" target="_blank" rel="noopener">打开原尺寸</a></figcaption><img id="preview-image" alt=""></figure>
+    <figure id="original-figure" hidden><figcaption>当前游戏图片</figcaption><img id="original-image" alt=""></figure>
+  </div>
+</dialog>
+<dialog id="chosen" aria-labelledby="chosen-title"><form method="dialog">
+  <div class="dialogHead"><h2 id="chosen-title">选图清单</h2><button class="button" autofocus>关闭</button></div>
+  <textarea readonly aria-label="可复制的候选文件名" id="names"></textarea>
+  <p>可以把这份清单发给我，方便后续核对你选中的图片。</p>
+</form></dialog>
+<script>
+const scenes=[
+  [
+    "street",
+    "plaza",
+    "风铃广场",
+    "晨光中的钟楼广场",
+    "鼠尾草绿铜顶、奶油石墙、暖色树屋，钟楼是画面的主角。"
+  ],
+  [
+    "street",
+    "bazaar",
+    "蜂蜜集市",
+    "市集午光",
+    "紫铜药铺、布棚和低矮铁匠铺沿街展开，柔和午光。"
+  ],
+  [
+    "street",
+    "orchard",
+    "花眠庭院",
+    "树影下的春日庭院",
+    "樱花树下的兔耳小屋、白围栏和铜框温室。"
+  ],
+  [
+    "street",
+    "pier",
+    "落帆码头",
+    "退潮时的晚光",
+    "开阔海面、渔档和船身形的食堂，栈桥拉出水平线。"
+  ],
+  [
+    "street",
+    "academy",
+    "月轮星院",
+    "山巅蓝调夜景",
+    "幽蓝云海、书馆灯火和黄铜天文台。"
+  ],
+  [
+    "ground",
+    "cobbles",
+    "日间石板路",
+    "广场、集市与庭院",
+    "温暖灰米色、旧砂岩，浅缝与温和树影。"
+  ],
+  [
+    "ground",
+    "boardwalk",
+    "港口木栈道",
+    "码头晚光的延伸",
+    "栗色木板，露出细密木纹和很浅的夕照。"
+  ],
+  [
+    "ground",
+    "moonlane",
+    "蓝色月光石板路",
+    "星院月光的延伸",
+    "蓝灰石板错缝排列，接住微弱冷月光。"
+  ],
+  [
+    "room",
+    "postoffice",
+    "风铃邮局",
+    "树屋里的信笺与日光",
+    "红漆、旧木、暖白信封，气氛安静亲切。"
+  ],
+  [
+    "room",
+    "mart",
+    "蜂蜜超市",
+    "晨光药剂与供给铺",
+    "哑光陶器和暖木，三组货架清晰分区。"
+  ],
+  [
+    "room",
+    "smithy",
+    "铜锤铁匠铺",
+    "炉火和窗光",
+    "冷窗光与低处炉火拉开材质，矿石和陈列清楚可见。"
+  ],
+  [
+    "room",
+    "nursery",
+    "兔耳小屋",
+    "能住进游戏宠物的育幼屋",
+    "浅木、棉布与春光，空窝留给实机宠物。"
+  ],
+  [
+    "room",
+    "greenhouse",
+    "花眠温室",
+    "玻璃下的药草房",
+    "铜拱与叶影，药草柜台有明确的使用位置。"
+  ],
+  [
+    "room",
+    "tavern",
+    "海风食堂",
+    "船木与夕照",
+    "窗外留一抹海，灶台和吧台各有一块暖光。"
+  ],
+  [
+    "room",
+    "library",
+    "月光书馆",
+    "暖灯下的夜读书馆",
+    "深蓝帷幔、胡桃木书架与一扇月色玻璃窗。"
+  ],
+  [
+    "room",
+    "observatory",
+    "月轮观星台",
+    "星仪、低灯与夜空",
+    "用大弧窗和一架望远镜构出清楚的重心。"
+  ]
+];
+const choose = document.querySelector('#show-chosen');
+const selected = new Set();
+const preview = document.querySelector('#preview');
+const originalFigure = document.querySelector('#original-figure');
+const compare = document.querySelector('#compare');
+const toggle = document.querySelector('#toggle-original');
+const display = document.querySelector('#preview-image');
+const old = document.querySelector('#original-image');
+const link = document.querySelector('#open-file');
+const size = document.querySelector('#size');
+const choices = document.querySelector('#chosen');
+
+for (const [section,key,name,caption,description] of scenes) {
+  const card = document.createElement('article');
+  card.className = 'card';
+  card.innerHTML = `<button class="picture" data-view="${key}" type="button" aria-label="查看${name}大图">
+    <img src="${key}.png" alt="${name}，${caption}" loading="lazy">
+  </button>
+  <div class="cardBody"><h3>${name}</h3><p>${description}</p><div class="controls">
+  <label><input type="checkbox" data-select="${key}">选入清单</label><a href="${key}.png" target="_blank" rel="noopener">原尺寸</a>
+  </div></div>`;
+  document.querySelector('#'+section+' .grid').append(card);
+}
+
+function resetComparison() {
+  toggle.setAttribute('aria-pressed','false');
+  toggle.textContent = '对照当前图';
+  originalFigure.hidden = true;
+  compare.classList.remove('both');
+}
+
+document.addEventListener('click', e => {
+  const view = e.target.closest('[data-view]');
+  if (!view) return;
+  const [,key,name] = scenes.find(row => row[1] === view.dataset.view);
+  resetComparison();
+  document.querySelector('#preview-title').textContent = name;
+  display.alt = name+'候选图';
+  display.src = key+'.png';
+  old.removeAttribute('src');
+  old.alt = name+'当前游戏图片';
+  link.href = key+'.png';
+  preview.dataset.key = key;
+  size.textContent = '';
+  if (display.complete && display.naturalWidth) size.textContent = '· '+display.naturalWidth+' × '+display.naturalHeight;
+  preview.showModal();
+});
+display.addEventListener('load', () => {
+  size.textContent = '· '+display.naturalWidth+' × '+display.naturalHeight;
+});
+toggle.addEventListener('click', () => {
+  const both = originalFigure.hidden;
+  if (both) old.src = '../../../assets/'+preview.dataset.key+'.webp';
+  toggle.setAttribute('aria-pressed', String(both));
+  toggle.textContent = both ? '只看候选' : '对照当前图';
+  originalFigure.hidden = !both;
+  compare.classList.toggle('both', both);
+});
+document.addEventListener('change', e => {
+  const key = e.target.dataset.select;
+  if (!key) return;
+  if (e.target.checked) selected.add(key); else selected.delete(key);
+  document.querySelector('#count').textContent = '已选 '+selected.size+' 张';
+  choose.disabled = !selected.size;
+});
+choose.addEventListener('click', () => {
+  const names = document.querySelector('#names');
+  names.value = scenes.filter(row=>selected.has(row[1])).map(row=>row[2]+' · '+row[1]+'.png').join('\n');
+  choices.showModal();
+  names.select();
+});
+</script>
+</body>
+</html>

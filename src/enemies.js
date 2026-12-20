@@ -3,6 +3,8 @@
   const Isle = globalThis.Isle;
   const {clamp, approach} = Isle;
   const patterns = {
+    furnace:['裂地重拳','跳过地波和岩浆，避开飞坠落点。','地波会折返，岩浆合拢后再次向外喷发。',['impact','crater','kiln'],['kiln','crater','impact','crater']],
+    crescent:['月蚀冰幕','冰幕交替封路，先站空隙再换道。','冰幕追加第三轮，追魂冰枪会同时封住两侧。',['eclipseIce','pincer','frostHunt'],['frostHunt','pincer','eclipseIce','pincer']],
     king:['王冠冲城','引它撞墙，趁眩晕追击。','撞墙时会震落橡果。',['rush','leap','waves'],['rush','waves','rush','leap']],
     moth:['双月幻影','真身与镜像先后射击，向中间跳。','第二轮会从镜像侧反向齐射。',['mirror','dive','fan'],['mirror','dive','mirror','storm']],
     dragon:['追身雷链','雷印依次锁定脚下，持续横移。','最后一道雷落下时还要跳过地波。',['chain','waves','fan'],['chain','leap','chain','rush']],
@@ -17,10 +19,12 @@
     if(Isle.MONSTERS[kind]) Object.assign(Isle.MONSTERS[kind],{signature,hint,second});
   }
   const delay = {hop:28,rush:34,dive:32,punch:28,orb:39,leap:47,waves:49,fan:39,storm:52,
+    impact:42,crater:36,kiln:44,eclipseIce:56,pincer:45,frostHunt:38,
     seed:27,stomp:16,sting:33,shock:30,bolt:20,
     surf:36,snow:65,burn:35,magma:40,dial:38,leaf:33,rifts:48,lob:28,pair:30,
     bubbles:33,gears:33,mirror:41,chain:37,parry:56};
   const length = {hop:34,rush:29,dive:34,punch:21,orb:14,leap:42,waves:21,fan:25,storm:17,
+    impact:42,crater:38,kiln:106,eclipseIce:93,pincer:78,frostHunt:94,
     seed:14,stomp:31,sting:19,shock:24,bolt:22,
     surf:52,snow:69,burn:37,magma:84,dial:76,leaf:24,rifts:75,lob:21,pair:20,
     bubbles:25,gears:24,mirror:54,chain:92,parry:30};
@@ -29,6 +33,7 @@
   const anchor = e => e.def.flying ? e.anchorY+Math.sin(e.life*.065)*10 : e.anchorY;
 
   function bounds(g,e) {
+    if (e.def.giant) return [g.arenaX+185,g.width-185];
     if (e.def.boss) return [g.arenaX+115,g.width-112];
     if (e.def.flying) return [Math.max(50,e.home-560), Math.min(g.width-48,e.home+560)];
     return [e.ground.x+30, e.ground.x+e.ground.w-30];
@@ -72,9 +77,40 @@
     for(let i=0;i<5;i++) if(i!==safe) g.zone('hail',g.arenaX+128+i*256,g.endY,128,e.timer+1,e.power);
   }
 
+  function giantWarning(g,e,p) {
+    const wait=e.timer+1, y=g.endY;
+    if(e.move==='impact') g.zone('quake',e.x,y,222,wait,e.power);
+    if(e.move==='pincer') e.lowSide=e.dir;
+    if(e.move==='crater') {
+      const [min,max]=bounds(g,e);
+      e.targetX=clamp(p.x,min,max);
+      g.zone('quake',e.targetX,y,197,e.timer+length.crater,e.power);
+      if(e.phase) for(const d of [-1,1]) {
+        g.zone('lava',e.targetX+d*237,y,119,wait+62,e.power,wait+12);
+      }
+    }
+    if(e.move==='kiln') {
+      for(let i=0;i<8;i++) {
+        const x=g.arenaX+80+i*160, step=Math.min(i,7-i);
+        g.zone('lava',x,y,81,wait+step*13,e.power,step*13);
+        if(e.phase) g.zone('lava',x,y,81,wait+99-step*13,e.power,wait+57-step*13);
+      }
+    }
+    if(e.move==='eclipseIce') {
+      const lane=Math.floor((p.x-g.arenaX)/160);
+      for(let n=0;n<(e.phase?3:2);n++) {
+        for(let i=(lane+n)%2;i<8;i+=2) {
+          g.zone('hail',g.arenaX+80+i*160,y,80,wait+n*44,e.power,n?wait+(n-1)*44:0);
+        }
+      }
+    }
+    if(e.move==='frostHunt') g.zone('hail',p.x,y,81,wait,e.power);
+  }
+
   function signature(g,e,p) {
     const wait=e.timer;
     e.opening=false;
+    if(e.def.giant) return giantWarning(g,e,p);
     if(e.move==='mirror') {
       e.reflection=g.arenaX+g.width-e.x;
       e.aimY=p.y-48;
@@ -106,6 +142,7 @@
     const boss = e.def.boss;
     const move = e.move = chooseMove(e,Math.abs(p.x-e.x));
     e.state = 'warn';
+    e.walking = false;
     e.timer = e.duration = delay[move] + (boss ? 10 : 0) - e.phase*8;
     e.originX = e.x; e.originY = e.y;
     e.dir = p.x > e.x ? 1 : -1;
@@ -243,6 +280,30 @@
 
   function bossAction(g,e,p,n) {
     const move=e.move;
+    if(move==='impact' && n===1) {
+      for(const dir of [-1,1]) {
+        const wave=missile(g,e,'wave',e.x,g.endY-25,dir*9,0,26);
+        wave.bounce=!!e.phase;
+      }
+    }
+    if(move==='crater') {
+      const f=n/e.duration;
+      e.x=lerp(e.originX,e.targetX,ease(f));
+      e.y=e.originY-Math.sin(f*Math.PI)*165;
+    }
+    if(move==='pincer' && (n===1 || n===39 || e.phase && n===77)) {
+      for(const d of [-1,1]) {
+        const x=d===1 ? g.arenaX : g.width;
+        missile(g,e,'snow',x,g.endY-(d===e.lowSide?32:185),d*8,0,22);
+      }
+      e.lowSide=-e.lowSide;
+    }
+    if(move==='frostHunt' && [1,26,51].includes(n)) {
+      for(const offset of e.phase ? [-230,0,230] : [0]) {
+        const x=p.x+offset;
+        if(x>=g.arenaX && x<=g.width) g.zone('hail',x,g.endY,62,40,e.power);
+      }
+    }
     if(move==='surf' && e.phase && n===46) shoot(g,e);
     if(move==='mirror' && (n===24 || e.phase && n===48)) {
       const y=e.y-e.def.h*.58;
@@ -297,7 +358,8 @@
       }
       e.state = 'rest';
       e.timer = e.duration = e.def.boss ? (e.phase ? 32 : 45) : 31;
-      if(e.kind==='king' && move==='rush' || move==='parry' && !e.counter || move==='magma') {
+      if(e.kind==='king' && move==='rush' || move==='parry' && !e.counter || move==='magma' ||
+          move==='kiln' || move==='eclipseIce') {
         e.timer=e.duration=76;
         e.opening=true;
         g.emit('bonus',e.x,e.y-e.def.h,{text:'破绽 · 伤害 +40%'});
@@ -333,7 +395,13 @@
     const speed = (e.def.speed || 104)/60 * (active ? 1 : .52);
     const destination = active && distance < (e.def.boss ? 190 : mage ? 293 : 86) ? 0 : e.dir*speed;
     e.vx = approach(e.vx,destination,.18);
-    e.x = clamp(e.x+e.vx,min,max);
+    const x=clamp(e.x+e.vx,min,max);
+    if(e.def.boss) {
+      const distanceMoved=Math.abs(x-e.x);
+      e.walking=distanceMoved>.15;
+      e.stride=e.walking ? e.stride+distanceMoved : 0;
+    }
+    e.x = x;
     e.y = anchor(e);
   }
 

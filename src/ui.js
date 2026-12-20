@@ -16,7 +16,7 @@
   'use strict';
   const {
     art, Renderer, Adventure, HEROES, STAGES, AREAS, MONSTERS, CHARMS, UPGRADES, DIFFICULTIES,
-    Input, DEFAULTS, KEY_NAMES, createProfile, unlock, bank, improve, cost, SAVE_KEY
+    Input, DEFAULTS, KEY_NAMES, unlock, bank, improve, cost, SAVE_KEY
   } = globalThis.Isle;
   const {icon} = art;
   const $ = sel => document.querySelector(sel);
@@ -26,18 +26,18 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const narrow = matchMedia('(orientation: portrait)');
   const coarse = matchMedia('(pointer: coarse)');
-  let saveError = false;
-  let raw = null;
-  try { raw = JSON.parse(localStorage.getItem(SAVE_KEY)); }
-  catch { saveError = true; }
-  const profile = createProfile(raw,!reduced.matches);
+  let storage;
+  try { storage=localStorage; } catch { /* The archive still works in memory. */ }
+  const archive=new Isle.Archive(storage,!reduced.matches);
+  let saveError=archive.error, draftHero=-1, draftName='', removing='', renaming='';
+  const profile=archive.read();
   const {pic,btn,tabs,Quests,RPG}=Isle;
   Quests.refresh(profile);
   const prefs = profile.prefs;
   const input = new Input(prefs);
   const renderer = new Renderer(canvas,prefs);
   const audio = new Isle.Sound(prefs);
-  let game = null, screen = 'title', selectedStage = unlock(profile), selectedHero = profile.hero;
+  let game = null, screen = 'title', selectedStage=unlock(profile);
   let chapter=STAGES[selectedStage].area,town=null, miniFrame=0, rift=0;
   const townUI=$('#town-ui');
   let pendingSave = null;
@@ -49,31 +49,29 @@
   });
 
   function save() {
-    try {
-      localStorage.setItem(SAVE_KEY,Isle.serializeProfile(profile));
-      saveError=false;
-    } catch {
-      saveError = true;
-      notify('浏览器限制了本地存档，本次进度仅在当前页面有效');
-    }
+    const failed=!archive.write(profile);
+    if(failed && !saveError) notify('浏览器限制了本地存档，请从角色列表导出备份。');
+    saveError=failed;
   }
 
-  function exportSave() {
-    const data = '{"format":"'+SAVE_KEY+'","profile":'+Isle.serializeProfile(profile)+'}';
+  function exportSave(target=profile) {
+    if(!target?.name) return;
+    const data = '{"format":"'+SAVE_KEY+'","profile":'+Isle.serializeProfile(target)+'}';
     const url = URL.createObjectURL(new Blob([data],{type:'application/json'}));
     const link = document.createElement('a');
     link.href = url;
-    link.download='风铃岛存档.json';
+    link.download='风铃岛-'+target.name+'.json';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
   async function loadSave(file) {
-    if (!file || screen!=='settings' || game && !game.town) return;
+    const from=screen;
+    if (!file || !['settings','roster'].includes(from) || game && !game.town) return;
     if (file.size>131072) return notify('请选择从《风铃岛》导出的存档');
     try {
       const data=Isle.readBackup(await file.text());
-      if (screen!=='settings') return;
+      if (screen!==from) return;
       clearTimeout(noticeTimer);
       $('#notice').hidden=true;
       pendingSave=data;
@@ -86,10 +84,9 @@
   function importView() {
     const total=k=>pendingSave.records.reduce((n,r)=>n+r[k],0);
     return panel('导入存档',`<div class="map-summary">
-      <span>${icon(7)}${total('stars')} / 72</span><span>${icon(5)}${total('bells')} / 72</span>
-      <span>Lv.${pendingSave.rpg.lv}</span>
-      <span>${icon(4)}${pendingSave.coins}</span></div>
-      <p>导入后会替换当前进度和设置。需要保留原存档时，请先导出备份。</p>
+      <span>${icon(7)}${total('stars')} / ${STAGES.length*3}</span><span>${icon(5)}${total('bells')} / ${STAGES.length*3}</span>
+      <span>Lv.${pendingSave.rpg.lv}</span></div>
+      <p>作为「${archive.unique(pendingSave.name || HEROES[pendingSave.hero].name)} · ${HEROES[pendingSave.hero].job}」新建独立存档，保留原有角色。</p>
       <footer>${button('close','取消','','data-default')}${button('confirmSave','确认导入','honey')}</footer>`);
   }
 
@@ -107,7 +104,6 @@
   const close = '<button class="round close" data-action="close" aria-label="返回" title="返回 (Esc)">'+svg('close')+'</button>';
   const key = text => `<kbd>${text}</kbd>`;
   const stars = n => `<span class="stars" aria-label="${n}星">${[1,2,3].map(i=>`<span class="${n<i?'dim':''}">${icon(7)}</span>`).join('')}</span>`;
-  const wallet = () => `<span class="wallet">${icon(4)}${profile.coins}</span>`;
   const code=Isle.chapterCode;
   const timeText = s => Math.floor(s/60)+'′ '+String(s%60).padStart(2,'0')+'″';
   const choose = (action,value,text,on,cls='') =>
@@ -136,28 +132,97 @@
     audio.volume();
   }
 
-  function heroView() {
-    const level = STAGES[selectedStage];
-    const trial = selectedStage===-1;
-    const best = profile.trials[selectedHero*3+prefs.difficulty];
-    const choices = HEROES.map((h,i) => {
-      const active = selectedHero===i;
-      return choose('hero',i,`<div class="hero-art ${h.id}"></div>
-        <div class="hero-label"><strong>${h.name}</strong><small>${trial?h.job:journal.jobName(i)}</small></div>
-        <span class="tick">${svg('tick')}</span>`,active,'hero '+h.id);
+  function activate(id) {
+    if(id && !archive.use(id)) return;
+    const next=archive.read();
+    Object.assign(prefs,next.prefs);
+    Object.assign(profile,next,{prefs});
+    game=town=null;
+    selectedStage=unlock(profile);
+    input.bind(prefs.keys);
+    Quests.refresh(profile);
+    parents=[];
+    save();
+    home();
+  }
+
+  function newRole() {
+    if(screen!=='create') return;
+    const field=$('#role-name');
+    try {
+      const id=archive.add(field.value,draftHero);
+      activate(id);
+      travel();
+    } catch(e) {
+      notify(e.message);
+      if(draftHero<0) $('.hero').focus();
+      else field.focus();
+    }
+  }
+
+  function rosterView() {
+    const list=[...archive.slots].sort(([a],[b])=>Number(b===archive.active)-Number(a===archive.active));
+    const cards=list.map(([id,p])=>{
+      const stage=unlock(p), cleared=p.records.filter(s=>s.stars).length;
+      const job=RPG.PATHS[p.hero][p.rpg.paths[p.hero]-1]?.[0] || HEROES[p.hero].job;
+      return `<div class="save-slot inset ${id===archive.active?'current':''}">
+        <canvas data-avatar="${id}" width="224" height="200" aria-label="${p.name}的装扮"></canvas>
+        <div class="save-meta">
+          <h3>${p.name} <small>Lv.${p.rpg.lv}</small></h3>
+          <b>${job}　·　${cleared} / ${STAGES.length} 关</b>
+          <small>${p.records.at(-1).stars?'已完成主线航程':code(stage)+'　'+STAGES[stage].name}</small>
+        </div>
+        ${btn('loadSlot',id,'进入游戏','green',false,id===archive.active)}
+        <div class="save-options">${btn('renameSlot',id,'改名')+btn('exportSlot',id,'导出')+btn('deleteSlot',id,'删除')}</div>
+      </div>`;
     }).join('');
-    const hero = HEROES[selectedHero];
-    const modes = DIFFICULTIES.map((d,i)=>choose('difficulty',i,d.name,prefs.difficulty===i)).join('');
-    return panel(trial?'首领连战':'选择冒险者',`<div class="hero-grid">${choices}</div>
-      <div class="hero-info">${icon(trial?1:hero.icon)}<span>${trial?'一条命连战三位首领，固定装备，每场之间回复 25 生命。':hero.detail}</span></div>
+    return panel('角色存档',`<div class="roster-list scroll">${cards || '<p>还没有角色。选择一个职业，给冒险者取个名字吧。</p>'}</div>
+      <footer>${button('newSlot','新建角色','honey',cards?'':'data-default')}
+      <button class="text-btn" data-action="import">${icon(5)} 导入备份</button>
+      <input type="file" id="restore" accept=".json" hidden aria-label="选择角色备份"></footer>
+      <p class="foot-note">${saveError?'当前无法写入本地存档，请先导出备份。':archive.damaged?'有存档无法读取，已保留原文件。可导入备份恢复。':'每个角色单独保存。导入备份会创建独立存档。'}</p>`,'roster');
+  }
+
+  function renameView() {
+    const p=archive.slots.get(renaming);
+    return panel('更改名字',`<p>${HEROES[p.hero].job}　Lv.${p.rpg.lv}　·　职业和冒险进度保持不变</p>
+      <label class="name-field">新名字<input id="rename-name" value="${p.name}" autocomplete="off" spellcheck="false" maxlength="16"></label>
+      <footer>${button('close','取消','sea')+btn('confirmRename',renaming,'保存名字','green',false,true)}</footer>`,'removal');
+  }
+
+  function deleteView() {
+    const p=archive.slots.get(removing);
+    return panel('删除角色',`<p>将删除「${p.name}」及其装备、伙伴和关卡记录。此操作无法撤销。</p>
+      <label class="name-field">输入角色名确认<input id="delete-name" autocomplete="off" maxlength="16"></label>
+      <footer>${button('close','取消','sea','data-default')+btn('exportSlot',removing,'先导出备份')+btn('confirmDelete',removing,'确认删除','danger')}</footer>`,'removal');
+  }
+
+  function createView() {
+    const hero=HEROES[draftHero];
+    const choices=HEROES.map((h,i)=>choose('hero',i,`<div class="hero-art ${h.id}"></div>
+      <div class="hero-label"><strong>${h.name}</strong><small>${h.job}</small></div>
+      <span class="tick">${svg('tick')}</span>`,draftHero===i,'hero '+h.id)).join('');
+    return panel('创建角色',`<div class="hero-grid">${choices}</div>
+      <div class="hero-info">${icon(hero?.icon ?? 2)}<span>${hero?.detail || '先选择职业。每个角色只属于一个职业，想体验其他职业可以另建新档。'}</span></div>
       <div class="level-line">
-        <button class="select-level" data-action="map">${trial?icon(9)+' 最快 '+(best?Isle.stopwatch(best):'暂无记录'):icon(5)+' '+code(selectedStage)+'　'+level.name}${svg('right')}</button>
-        <div class="segmented">${modes}</div>
-      </div>
-      <footer>${trial?'<button class="text-btn" data-action="map">'+icon(5)+' 关卡地图</button>':'<button class="text-btn" data-action="switchHero">'+icon(9)+' 换人回村</button>'}
-        ${trial?'':btn('shop','','装备强化')}
-        ${button('start','出发！','honey','data-default')}
-        <button class="text-btn" data-action="book">${icon(2)} 冒险手册</button></footer>`,'selection');
+        <label class="name-field">角色名<input id="role-name" type="text" placeholder="请输入名字" maxlength="16" autocomplete="off" spellcheck="false"></label>
+        <div class="contract"><b>${hero?.job || '尚未选择职业'}</b><small>建档后职业固定</small></div>
+        ${button('createRole','建档进村','honey','data-default')}
+      </div><p class="foot-note">名字可用 1 至 8 个汉字、字母或数字。角色从 1 级出发，装备和进度独立保存。</p>`,'selection create');
+  }
+
+  function departView() {
+    const level=STAGES[selectedStage], trial=selectedStage===-1;
+    const best=profile.trials[profile.hero*3+prefs.difficulty];
+    const modes=DIFFICULTIES.map((d,i)=>choose('difficulty',i,d.name,prefs.difficulty===i)).join('');
+    const title=trial?'首领连战':code(selectedStage)+'　'+level.name;
+    return panel('整装出发',`<div class="departure stage-art ${trial?'temple':AREAS[level.area]}">
+      <canvas data-avatar width="330" height="280"></canvas>
+      <div><h3>${title}</h3><p>${trial?'一条命连战三位首领，使用固定属性，每场之间回复 25 生命。':level.line}</p>
+      <b>${profile.name}　·　${trial?HEROES[profile.hero].job:journal.jobName(profile.hero)}　Lv.${profile.rpg.lv}</b></div></div>
+      <div class="row"><b>${trial?'最快 '+(best?Isle.stopwatch(best):'暂无记录'):'冒险难度'}</b><div class="segmented">${modes}</div></div>
+      <p class="fine">${DIFFICULTIES[prefs.difficulty].hint}</p>
+      <footer>${btn('map',0,'关卡地图')+btn('folio',0,'背包')+btn('shop',0,'装备强化')+button('start','出发！','honey','data-default')}</footer>`,'departure-panel');
   }
 
   function postView() {
@@ -218,7 +283,7 @@
       const foe=MONSTERS[s.boss || s.enemies.find(([k])=>MONSTERS[k].mature)?.[0] || s.enemies[0][0]];
       return `<button class="map-card ${i===current?'current':''}" data-action="stage" data-value="${i}"
         ${locked?'disabled':i===current?'data-default':''} aria-label="${s.name}${locked?' 未解锁':''}" title="${access.reason || s.line}${r.time?'　最快 '+timeText(r.time):''}">
-        <div class="stage-art ${AREAS[s.area]}"><span>${code(i)} · ${s.boss?'首领':i===region.first?'幼态':'成熟态'}</span>
+        <div class="stage-art ${AREAS[s.area]}"><span>${code(i)} · ${s.kind}</span>
           ${pic(foe.sheet,foe.row*(foe.boss?3:4))}<strong>${s.name}</strong>
         </div><div class="stage-info">${footer}</div></button>`;
     }).join('');
@@ -226,8 +291,9 @@
     const routeHint=gate.allowed ? region.landscape : gate.reason+
       (gate.missing>=0 && gate.xp ? '，并升至 Lv.'+region.level : gate.xp ? '。可重玩前区或回村交付委托。' : '');
     return panel('关卡地图',`<div class="map-summary"><b>Lv.${a.lv}　${a.lv===RPG.MAX_LEVEL?'满级':a.xp+' / '+RPG.threshold(a.lv)+' 经验'}</b>
-      <span>${icon(7)}${count('stars')} / 72</span><span>${icon(5)}${count('bells')} / 72</span>
-      ${wallet()}${btn('post',0,'云端邮路','green')}</div>
+      <span>${icon(7)}${count('stars')} / ${STAGES.length*3}</span><span>${icon(5)}${count('bells')} / ${STAGES.length*3}</span>
+      ${Isle.canGiant(profile)?btn('giants',0,'巨人秘境','gold'):''}
+      ${btn('solo',0,'继续冒险','gold')}${btn('post',0,'云端邮路','green')}</div>
       <div class="atlas-body"><nav class="region-list" aria-label="战斗大区">${regions}</nav>
         <div class="region-page">
           <div class="region-panorama stage-art ${AREAS[chapter]}">
@@ -246,6 +312,18 @@
       ${profile.records.at(-1).stars?btn('ending',0,'重温结局'):''}</footer>`,'atlas');
   }
 
+  function giantView() {
+    const cards=Object.entries(Isle.GIANTS).map(([kind,m])=>`
+      <button class="stage-art region-panorama ${AREAS[m.landscape]}" data-action="giant" data-value="${kind}">
+        <div><h3>${m.dungeon} <small>击败 ${profile.rpg.kills[kind]} 次</small></h3>
+          <b>${m.name} · ${Math.round(m.hp*DIFFICULTIES[prefs.difficulty].bossHealth)} 生命</b>
+          <p>${MONSTERS[kind].hint}</p></div>${pic('giants',m.row*8)}
+      </button>`).join('');
+    const modes=DIFFICULTIES.map((d,i)=>choose('difficulty',i,d.name,prefs.difficulty===i)).join('');
+    return panel('巨人秘境',`<p>点击秘境直接挑战巨人，每次击败有 25% 概率掉落一件传奇装备。</p>
+      ${cards}<div class="row"><b>冒险难度</b><div class="segmented">${modes}</div></div>`,'giant-panel');
+  }
+
   function workshop() {
     const rows = UPGRADES.map(u => {
       const level = profile.upgrades[u.key], price = cost(level);
@@ -254,7 +332,7 @@
         <div><h3>${u.name}<span>Lv. ${level}</span></h3><p>${u.desc}每级 +${u.gain}</p></div>
         ${button}</div>`;
     }).join('');
-    return panel('装备强化',`<div class="wallet-line">${wallet()}<span>四个职业永久共享</span></div>
+    return panel('装备强化',`<div class="wallet-line">${btn('folio',0,'查看背包')}<span>当前角色永久生效</span></div>
       <div class="upgrade-list">${rows}</div>
       <footer>${button('close','完成','honey','data-default')}</footer>`,'workshop');
   }
@@ -271,26 +349,26 @@
         ${control([k.down,k.jump],'穿过脚下的浮台')}${control([k.down,k.attack],'空中下砸')}
         ${control([k.tech],'职业战技 · 18 魔力')}${control([k.interact],'交谈 / 传送 / 捕获伙伴')}
         ${control([k.red,k.blue,k.gold],'生命 / 魔力 / 攻击药')}${control([k.bag,k.talent,k.journal],'背包 / 技能 / 委托')}
-        ${control(['Esc'],'暂停 / 返回')}${control(['Space'],'默认也能跳跃')}
+        ${control(['Esc'],'暂停 / 返回')}${control(['W','A','S','D'],'村中与室内四向走动')}
       </section>
-      <p class="foot-note">在设置里可改键。默认也可用方向键移动，Shift 闪避。</p></div>`;
+      <p class="foot-note">点击门口标志或靠近后按互动键进屋，Esc 出门。战斗中 W 和空格也能跳跃。</p></div>`;
   }
 
   function bookView() {
     const tabs = ['操作指南','冒险诀窍','怪物图鉴','村庄生活'].map((s,i)=>choose('bookTab',i,s,activeTab===i)).join('');
     const tips = [
       [4,'跨区远征','每区需要打通前区并达到最低等级。击败成熟怪、找手记、交付委托都能补经验。'],
-      [5,'精灵搭档','野生伙伴随机出现。绿区收网仍可能挣脱，最多三试。出战伙伴在 5 级时进化并学会绝技。'],
+      [5,'精灵搭档','野生伙伴随机出现。绿区收网仍可能挣脱，最多三试。伙伴在 '+RPG.EVOLVE_LEVEL+' 级进入成熟期并学会绝技，最高 '+RPG.PET_MAX_LEVEL+' 级。'],
       [9,'完美闪避','迎着攻击闪避，成功时获得 22 点能量，专属技冷却减少约 1 秒。'],
       [13,'营地祝福','每关中途可三选一。本关失败可从营地或首领战重试，保留祝福。'],
       [7,'三星挑战','通关、收齐三枚风铃、全程没有倒下，各得一星。集齐三枚还能抵挡一次攻击。']
     ];
     const villageTips=[
-      [5,'风铃广场','找村长接主线与日常，跟邮差跑邮路。好感达到 4 点可读回信和收礼物。'],
-      [4,'蜂蜜集市','能买到药水、食物、莓果和两种捕捉网。铁匠锻造装备栏位，换装后仍保留。'],
-      [13,'花眠庭院','采集晨露草调制药水。在战场靠近野生伙伴后收网，重复捕获可增加羁绊。'],
-      [9,'落帆码头','跟岩叔钓鱼、向小芹学做鱼汤。可自由重访已解锁的岛屿。'],
-      [7,'月轮星院','四职业共享等级，每级各得一点技能点。8 级可转职，第六关后可挑战裂隙。']
+      [5,'风铃广场','找村长接主线与日常，进邮局跑邮路。好感达到 4 点可读回信和收礼物。'],
+      [4,'蜂蜜集市','蜂蜜超市出售药水、食物和捕捉网。在铁匠铺锻造，换装后保留强化。'],
+      [13,'花眠庭院','在温室调制药水，去兔耳小屋找驯养师。在战场靠近野生伙伴后收网，重复捕获可增加羁绊。'],
+      [9,'落帆码头','跟岩叔钓鱼，到海风食堂学做鱼汤。可自由重访已解锁的岛屿。'],
+      [7,'月轮星院','每个角色最高 60 级，8 级可选专精。通过鸣雷遗迹后可到观星台挑战裂隙。']
     ];
     if(activeTab===3) tips.splice(0,tips.length,...villageTips);
     const monsters=Isle.REGIONS.map(region=>{
@@ -321,7 +399,7 @@
       <div class="row"><button class="text-btn" data-action="keys">${icon(3)} 键盘设置 ${svg('right')}</button>
         ${document.fullscreenEnabled ? `<button class="text-btn" data-action="full">${svg('full')}${document.fullscreenElement?'退出全屏':'全屏显示'}</button>` : ''}</div>
       ${game && !game.town ? '' : `<div class="row">
-        <button class="text-btn" data-action="export">${icon(2)} 导出存档</button>
+        ${profile.name?`<button class="text-btn" data-action="export">${icon(2)} 导出当前角色</button>`:'<span>尚未创建角色</span>'}
         <button class="text-btn" data-action="import">${icon(5)} 导入存档</button>
         <input type="file" aria-label="选择存档文件" id="restore" accept=".json" hidden>
       </div>`}
@@ -348,7 +426,7 @@
   }
 
   function pauseView() {
-    return panel('稍作休息',`<div class="pause-info">${game.courier?'邮路 '+(game.route+1):game.trial?(game.round+1)+'/3':code(game.stage)}　${game.level.name} · ${game.rule.name}</div>
+    return panel('稍作休息',`<div class="pause-info">${game.giant?'巨人秘境':game.courier?'邮路 '+(game.route+1):game.trial?(game.round+1)+'/3':code(game.stage)}　${game.level.name} · ${game.rule.name}</div>
       <div class="pause-buttons">
         ${button('resume','继续冒险','honey','data-default')}
         ${button('book','冒险手册')}${button('settings','游戏设置')}
@@ -360,7 +438,7 @@
   function lossView() {
     const where = game.arena ? '终点战场' : game.reachedCamp ? '风铃营地' : '本关起点';
     return panel('再战一次',`<canvas class="pet-rest" data-cat width="390" height="300"></canvas>
-      <p>${game.trial?'击败了 '+game.round+' 位首领。重试会从第一战开始。':game.rift?'裂隙挑战结束，重试会从本层第一波开始。':'伙伴在'+where+'等你，已收集的物品都会保留。'}</p>
+      <p>${game.giant?game.boss.def.second:game.trial?'击败了 '+game.round+' 位首领。重试会从第一战开始。':game.rift?'裂隙挑战结束，重试会从本层第一波开始。':'伙伴在'+where+'等你，已收集的物品都会保留。'}</p>
       <footer>${button('map','关卡地图')}${button('retry',game.trial?'重新连战':'继续挑战','honey','data-default')}</footer>
       <button class="text-btn" data-action="village">返回村庄</button>`,'lost',false);
   }
@@ -368,6 +446,14 @@
   function winView() {
     if(game.courier) return postResult();
     const {stars:n,bells,seconds,reward,combo,downs} = game.result();
+    if(game.giant) {
+      const item=game.goods[0];
+      const loot=item?'传奇 · '+RPG.gearName(item)+(profile.rpg.gear.includes(item)?'':'（已转为矿晶）'):'本次未掉落传奇装备';
+      return panel('巨人讨伐成功',`<h3>${game.level.name} · ${game.boss.def.name}</h3>
+        <p>用时 ${timeText(seconds)}　金币 +${reward}　经验 +${game.xpEarned}</p>
+        <strong class="result-title">${loot}</strong>
+        <footer>${btn('map',0,'关卡地图')}${btn('folio',0,'背包')}${btn('giants',0,'切换秘境')}${button('restart','再战一次','honey','data-default')}</footer>`,'won',false);
+    }
     if(game.rift) return panel('裂隙突破',`<div class="win-stars">${stars(3)}</div>
       <h3>星海裂隙 · 第 ${game.rift} 层</h3>
       <p>金币 +${reward}　经验 +${game.xpEarned}　装备 × ${game.goods.length}</p>
@@ -376,7 +462,7 @@
       const hero = game.players[0];
       const best = profile.trials[hero.hero*3+game.difficulty];
       return panel('连战制霸',`<div class="win-stars">${stars(3)}</div>
-        <strong class="result-title">${hero.def.name} · ${game.rule.name} · ${game.newBest?'新纪录！':'首领连战'}</strong>
+        <strong class="result-title">${profile.name} · ${game.rule.name} · ${game.newBest?'新纪录！':'首领连战'}</strong>
         <div class="results">
           <div>本次用时 <strong>${Isle.stopwatch(game.clock)}</strong></div>
           <div>最快 <strong>${Isle.stopwatch(best)}</strong></div>
@@ -409,8 +495,8 @@
     return `<section class="ending"><div>
       <h2>风铃再响</h2>
       <p>星图补好了。远方寄来的信，<br>终于都有了回家的路。</p>
-      <p>${bells===72 ? '七十二枚风铃，在夜空中合唱。' : '还有一些风铃，在群岛间等待着你。'}</p>
-      <div class="ending-count">${icon(5)} ${bells} / 72</div>
+      <p>${bells===STAGES.length*3 ? '所有风铃，在夜空中合唱。' : '还有一些风铃，在群岛间等待着你。'}</p>
+      <div class="ending-count">${icon(5)} ${bells} / ${STAGES.length*3}</div>
       ${button('village','回风铃村','honey','data-default')}${button('map','重访群岛')}
       </div></section>`;
   }
@@ -427,11 +513,19 @@
         ${icon(art)}<strong>${name}</strong><span>${tip}</span>${key(i+1)}</button>`;
       }).join('')}</div>`,'charm-panel',false);
   }
-  const views = { ...journal.views,crossroad,post:postView, select:heroView, map:mapView, shop:workshop, book:bookView, settings:settingsView, keys:keysView, importSave:importView,
-    charm:chooseCharm, pause:pauseView, defeat:lossView, clear:winView, ending:endingView };
+  const views = { ...journal.views,crossroad,post:postView,select:departView,create:createView,roster:rosterView,rename:renameView,remove:deleteView, map:mapView, shop:workshop, book:bookView, settings:settingsView, keys:keysView, importSave:importView,
+    giants:giantView, charm:chooseCharm, pause:pauseView, defeat:lossView, clear:winView, ending:endingView };
 
   function paintCanvases(container=layer) {
     for (const el of container.querySelectorAll('canvas')) {
+      if(el.hasAttribute('data-avatar')) {
+        const p=el.dataset.fitting ? Isle.Wardrobe.fitting(profile,Number(el.dataset.fitting)) :
+          archive.slots.get(el.dataset.avatar) || profile;
+        const img=art.images[Isle.Wardrobe.outfit(p).sheet];
+        const draw=()=>{ if(el.isConnected && img.naturalWidth) Isle.Wardrobe.preview(el,p); };
+        if(img.complete) draw(); else img.addEventListener('load',draw,{once:true});
+        continue;
+      }
       const m = MONSTERS[el.dataset.boss];
       const sheet = el.dataset.sheet || (m ? m.sheet : 'wings');
       const id = el.dataset.sheet?Number(el.dataset.frame):m ? m.row*(m.boss?3:4) : 3;
@@ -440,7 +534,9 @@
         if(!el.isConnected || !img.naturalWidth) return;
         const [l,a,r,b] = art.boxes[sheet][id];
         const scale = Math.min(el.width/(r-l),el.height/(b-a));
-        art.sprite(el.getContext('2d'),sheet,id,el.width/2,el.height/2,(r-l)*scale,(b-a)*scale,.5,.5);
+        const ctx=el.getContext('2d');
+        if(el.dataset.dye) ctx.filter='hue-rotate('+el.dataset.dye+'deg)';
+        art.sprite(ctx,sheet,id,el.width/2,el.height/2,(r-l)*scale,(b-a)*scale,.5,.5);
       };
       if(img.complete) draw();
       else img.addEventListener('load',draw,{once:true});
@@ -451,6 +547,7 @@
     if (views[screen]) {
       const scroll=enter===true?0:layer.querySelector('.scroll')?.scrollTop || 0;
       layer.innerHTML = views[screen]();
+      if(screen==='create') $('#role-name').value=draftName;
       const scroller=layer.querySelector('.scroll');
       if(scroller) scroller.scrollTop=scroll;
       if (enter===true) layer.firstElementChild.classList.add('arrive');
@@ -459,23 +556,19 @@
     updateTools();
   }
 
-  async function travel(index=0,id) {
+  async function travel(index=0,id,room) {
+    if(!profile.name) return action('newSlot');
     const from=screen;
     if(!ready) await loaded;
     if(!ready || from!==screen) return;
     Quests.refresh(profile);
-    if(!profile.rpg.visits.some(Boolean)) {
-      profile.coins+=100;
-      notify('初访风铃村 · 收到 100 金币。点村长接取第一份委托。',3500);
-    }
+    if(!profile.rpg.visits.some(Boolean)) profile.coins+=100;
     if(!town) town=new Isle.Town(profile,index);
     else town.travel(index);
-    if(id!==undefined) {
-      const n=town.npcs.find(x=>x.id===id);
-      if(n) town.travel(index,n.x+(n.x>1000?-105:105));
-    }
+    if(room) town.enter(room);
+    if(id!==undefined) town.visit(id);
     game=town;
-    selectedHero=profile.hero;
+
     rift=0;
     parents=[];
     save();
@@ -487,9 +580,9 @@
     const a=profile.rpg,h=profile.hero;
     const active=Quests.tasks(profile).filter(t=>t.status==='ready').length;
     const nav=['背包','补给','伙伴','技能','委托','收藏'];
-    townUI.innerHTML=`<button class="identity" data-action="solo">
-        ${pic(HEROES[h].id,4)}<span>${HEROES[h].name}　Lv.${a.lv}<small>${journal.jobName(h)} · 换人</small></span></button>
-      <div class="town-tools">${wallet()}<button class="round" data-action="book" aria-label="冒险手册">${icon(2)}</button>
+    townUI.innerHTML=`<button class="identity" data-action="folio" data-value="0">
+        ${pic('expressions',h)}<span>${profile.name}　Lv.${a.lv}<small>${journal.jobName(h)}</small></span></button>
+      <div class="town-tools"><button class="round" data-action="book" aria-label="冒险手册">${icon(2)}</button>
         <button class="round" data-action="settings" aria-label="设置">${svg('gear')}</button>
         <button class="round" data-action="home" aria-label="返回主页">${svg('back')}</button></div>
       <div class="town-nav">
@@ -505,16 +598,26 @@
     lag+=last?Math.min(100,now-last):1000/60; last=now;
     while(lag>=1000/60) {
       lag-=1000/60;
-      game.step(input.sample());
+      game.step(input.sample(true));
+      if (!(game.tick%30)) audio.scene('town',game);
       if(game.changed || !(game.tick%600) && Quests.refresh(profile)) {
         game.changed=false;
-        townBar(); save(); audio.scene('town',game);
+        townBar(); save();
       }
       if(game.action) {
         const target=game.action;
         game.action=null;
         game.destination=null;
+        if(target.room || target.exit) {
+          if(target.exit) game.leave(); else game.enter(target.room.key);
+          townBar();save();
+          audio.play('bell');
+          break;
+        }
+        renderer.paint();
         if(target.warp) push('warp');
+        else if(target.pet!==undefined) journal.open(2,false,0,target.pet);
+        else if(target.service) journal.station(target);
         else journal.talk(target.id);
         return;
       }
@@ -527,6 +630,16 @@
     journal.animate(now);
     miniFrame=requestAnimationFrame(miniLoop);
   }
+  canvas.addEventListener('pointermove',event=>{
+    if(screen!=='town') return;
+    const box=canvas.getBoundingClientRect();
+    game.pointed=game.targetAt((event.clientX-box.left)*1280/box.width,(event.clientY-box.top)*720/box.height);
+    canvas.style.cursor=game.pointed?'pointer':'';
+  });
+  canvas.addEventListener('pointerleave',()=>{
+    if(game?.town) game.pointed=null;
+    canvas.style.cursor='';
+  });
   canvas.addEventListener('click',event=>{
     if(screen!=='town') return;
     const box=canvas.getBoundingClientRect();
@@ -538,6 +651,8 @@
       clearTimeout(noticeTimer);
       $('#notice').hidden=true;
     }
+    canvas.style.cursor='';
+    if(game?.town) game.pointed=null;
     screen = to;
     root.dataset.state = to;
     const backgroundGame = !!game && !['title','ending'].includes(to);
@@ -577,6 +692,7 @@
     if (screen==='importSave') pendingSave=null;
     if (['clear','charm','crossroad','defeat'].includes(screen)) return;
     if (screen==='capture') return journal.handle('cancelNet');
+    if (screen==='town' && game.room) { game.leave();townBar();return; }
     if (screen==='town') return home();
     if (screen==='ending') return home();
     screenTo(parents.pop() || 'title');
@@ -587,9 +703,12 @@
     rift=0;
     parents = [];
     selectedStage=unlock(profile);
-    selectedHero=profile.hero;
+
     screenTo('title');
-    $('[data-action="solo"] span').textContent = profile.records.some(r=>r.stars) ? '继续冒险' : '单人冒险';
+    $('#title [data-action="village"] span').textContent = profile.name?'进入风铃村':'创建角色';
+    const badge=$('#active-role');
+    badge.textContent=profile.name ? profile.name+' · '+HEROES[profile.hero].job+'　Lv.'+profile.rpg.lv : '';
+    badge.hidden=!profile.name;
   }
 
   function select(stage) {
@@ -600,9 +719,13 @@
     else push('select');
   }
 
-  async function start(route) {
-    if (loading) return;
-    if(route===undefined) {
+  async function start(route,giant=null) {
+    if (loading || !profile.name) return;
+    if(giant) {
+      if(!Isle.canGiant(profile) || !Object.hasOwn(Isle.GIANTS,giant)) return;
+      selectedStage=STAGES.length-1;
+      rift=0;
+    } else if(route===undefined) {
       if(selectedStage===-1 && !Isle.canTrial(profile)) return;
       if(rift && !Isle.canRift(profile,rift)) {notify('请先解锁对应大区');return;}
       if(selectedStage!==-1 && !rift && !Isle.canEnter(profile,selectedStage)) {
@@ -622,11 +745,10 @@
       notify('素材载入失败，请确认游戏文件完整并重新打开。',6000);
       return;
     }
-    profile.hero=selectedHero;
     save();
     parents = [];
     const Game = selectedStage===-1 ? Isle.Trial : Isle.Voyage;
-    game = route===undefined ? new Game({profile,rift,stage:selectedStage,hero:selectedHero,difficulty:prefs.difficulty}) : new Isle.Courier({profile,route});
+    game = route===undefined ? new Game({profile,rift,giant,stage:selectedStage,hero:profile.hero,difficulty:prefs.difficulty}) : new Isle.Courier({profile,route});
     freeze=0;
     makeTouch();
     renderer.begin(game);
@@ -704,16 +826,55 @@
   function action(name,value) {
     audio.open();
     if (name!=='mute') audio.play('click');
+    if(!profile.name && ['map','solo','village','start'].includes(name)) name='newSlot';
     switch(name) {
       case 'village': travel(0);break;
-      case 'switchHero': profile.hero=selectedHero;travel(town?.district || 0);break;
+      case 'roster': push('roster');break;
+      case 'newSlot':
+        draftHero=-1;draftName='';
+        push('create');break;
+      case 'createRole': newRole();break;
+      case 'loadSlot':
+        if(screen==='roster' && archive.slots.has(value)) {activate(value);travel();}
+        break;
+      case 'exportSlot': if(archive.slots.has(value)) exportSave(archive.slots.get(value));break;
+      case 'renameSlot':
+        if(screen==='roster' && archive.slots.has(value)) {
+          renaming=value;
+          push('rename');
+          $('#rename-name').select();
+        }
+        break;
+      case 'confirmRename':
+        if(screen!=='rename' || value!==renaming) break;
+        try {
+          const updated=archive.rename(renaming,$('#rename-name').value);
+          if(archive.active===renaming) profile.name=updated;
+          home();push('roster');
+          notify('角色名已更新');
+        } catch(error) {notify(error.message);$('#rename-name').select();}
+        break;
+      case 'deleteSlot':
+        if(screen==='roster' && archive.slots.has(value)) {removing=value;push('remove');}
+        break;
+      case 'confirmDelete':
+        if(screen!=='remove' || value!==removing) break;
+        if(!archive.remove(value,$('#delete-name').value)) {notify('请完整输入要删除的角色名');break;}
+        activate(archive.active);push('roster');break;
       case 'warp': push('warp');break;
+      case 'building': {
+        const house=Isle.ROOMS.find(h=>h.key===value);
+        if(screen==='warp' && house) travel(house.district,undefined,value);
+        break;
+      }
       case 'toRift': travel(4,4).then(()=>{if(screen==='town' && game.district===4) journal.talk(4);});break;
       case 'post': push('post');break;
+      case 'giants': if(Isle.canGiant(profile)) push('giants');break;
+      case 'giant': start(undefined,value);break;
       case 'deliver': {
         const route=Number(value);
         if(!Isle.Post.unlocked(profile,route)) break;
-        rift=0;selectedHero=profile.hero;
+        rift=0;
         start(route);break;
       }
       case 'chapter': if(Isle.REGIONS[Number(value)]) {chapter=Number(value);refresh();} break;
@@ -721,15 +882,17 @@
         if(!Isle.canRift(profile,Number(value))) break;
         rift=Number(value);
         selectedStage=Isle.riftStage(rift);
-        selectedHero=profile.hero;
+
         start();break;
       case 'gift':
         if(game.takeGift(Number(value))) { renderer.begin(game);screenTo('play'); }
         break;
       case 'solo': {
-        const stage=profile.records.findIndex(r=>!r.stars);
+        const stage=Isle.nextStory(profile);
         if(stage>=0 && !Isle.canEnter(profile,stage)) {
-          push('map'); chapter=STAGES[stage].area; refresh();
+          if(screen!=='map') push('map');
+          chapter=STAGES[stage].area; refresh();
+          notify(Isle.entry(profile,stage).reason);
         } else select(unlock(profile));
         break;
       }
@@ -743,7 +906,9 @@
       case 'touchMode': prefs.touchMode=Number(value); save(); refresh(); break;
       case 'full': fullscreen(); break;
       case 'close': back(); break;
-      case 'hero': selectedHero=Number(value); refresh(); break;
+      case 'hero':
+        if(screen==='create' && HEROES[value]) {draftHero=Number(value);refresh();}
+        break;
       case 'stage': select(Number(value)); break;
       case 'difficulty':
         prefs.difficulty=Number(value); save(); refresh(); notify(DIFFICULTIES[prefs.difficulty].hint); break;
@@ -754,15 +919,10 @@
       case 'import': $('#restore').click(); break;
       case 'confirmSave':
         if (!pendingSave || screen!=='importSave') break;
-        Object.assign(prefs,pendingSave.prefs);
-        Object.assign(profile,pendingSave,{prefs});
-        town=null; game=null;
-        Quests.refresh(profile);
+        activate(archive.add(pendingSave.name || HEROES[pendingSave.hero].name,pendingSave.hero,pendingSave));
         pendingSave=null;
-        selectedHero=profile.hero;
-        input.bind(prefs.keys);
-        save(); home();
-        if (!saveError) notify('已导入存档');
+        push('roster');
+        if (!saveError) notify('备份已导入，原有角色已保留');
         break;
       case 'buy':
         if (improve(profile,value)) { save(); refresh(); audio.play('bell'); }
@@ -775,16 +935,18 @@
       case 'resume': resume(); break;
       case 'home': home(); break;
       case 'retry':
+        if(game.giant) {start(undefined,game.giant);break;}
         if(game.rift) { rift=game.rift;start();break; }
         game.retry(); renderer.begin(game); screenTo('play'); break;
       case 'restart':
+        if(game.giant) {start(undefined,game.giant);break;}
         if(game.courier) {start(game.route);break;}
         rift=game.rift || 0;
-        selectedStage = game.trial ? -1 : game.stage; selectedHero=game.players[0].hero; start(); break;
+        selectedStage = game.trial ? -1 : game.stage; start(); break;
       case 'next':
         if (game.stage===STAGES.length-1) { screenTo('ending'); break; }
         if(!Isle.canEnter(profile,game.stage+1)) {push('map');chapter=STAGES[game.stage+1].area;refresh();break;}
-        selectedStage=game.stage+1; selectedHero=game.players[0].hero; start(); break;
+        selectedStage=game.stage+1; start(); break;
       case 'ending': screenTo('ending'); break;
       default: journal.handle(name,value);
     }
@@ -792,13 +954,17 @@
 
   root.addEventListener('click',event=>{
     const button = event.target.closest('button[data-action]');
-    if (!button || button.disabled) return;
+    if (!button || button.disabled) {
+      if (screen==='title') audio.open();
+      return;
+    }
     button.blur();
     action(button.dataset.action,button.dataset.value);
   });
 
   layer.addEventListener('input',event=>{
     const item=event.target;
+    if(item.id==='role-name') draftName=item.value;
     if (!item.dataset.pref) return;
     prefs[item.dataset.pref]=Number(item.value);
     item.nextElementSibling.textContent=item.value;
@@ -826,8 +992,15 @@
   document.addEventListener('contextmenu',e=>{if (screen==='play') e.preventDefault();});
 
   window.addEventListener('keydown',e=>{
-    if (e.ctrlKey || e.metaKey || e.altKey || narrow.matches) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode===229 || narrow.matches) return;
+    if(e.target.id==='rename-name' && e.code==='Enter' && !e.repeat) {
+      e.preventDefault();action('confirmRename',renaming);return;
+    }
+    if(e.target.id==='role-name' && e.code==='Enter' && !e.repeat) {
+      e.preventDefault();newRole();return;
+    }
     const code=e.code;
+    if (screen==='title' && !e.repeat) audio.open();
     if (e.repeat && screen!=='play' && screen!=='town') return;
     if (binding) {
       e.preventDefault();
@@ -844,11 +1017,11 @@
       return;
     }
     if (screen==='play' || screen==='town') {
-      const fn=input.actions[code], index={bag:0,talent:3,journal:4}[fn];
+      const fn=input.action(code,screen==='town'), index={bag:0,talent:3,journal:4}[fn];
       if(index!==undefined && !game.trial && !game.courier && !e.repeat) {
         e.preventDefault();journal.open(index);return;
       }
-      if (input.down(code)) { e.preventDefault(); audio.open(); }
+      if (input.down(code,screen==='town')) { e.preventDefault(); audio.open(); }
       return;
     }
     if(screen==='folio' && ['bag','talent','journal'].includes(input.actions[code])) {
@@ -867,8 +1040,8 @@
     if (screen==='charm' && /^Digit[123]$/.test(code)) {
       e.preventDefault(); action('take',game.level.charms[Number(code.at(-1))-1]); return;
     }
-    if (screen==='select' && (code==='ArrowLeft' || code==='ArrowRight')) {
-      e.preventDefault(); action('hero',(selectedHero+(code==='ArrowLeft'?3:1))%4); return;
+    if (screen==='create' && (code==='ArrowLeft' || code==='ArrowRight')) {
+      e.preventDefault(); action('hero',(Math.max(0,draftHero)+(code==='ArrowLeft'?3:1))%4); return;
     }
     const parent=screen==='title' ? $('#title') : layer;
     const choices=[...parent.querySelectorAll('button:enabled')].filter(b=>!b.classList.contains('close'));
@@ -886,4 +1059,5 @@
   });
   window.addEventListener('keyup',e=>input.up(e.code));
   home();
+  if(saveError || archive.damaged) notify(saveError?'浏览器限制了本地存档，请及时导出备份。':'发现异常存档，已保留原文件。',5400);
 })();

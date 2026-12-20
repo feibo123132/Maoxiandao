@@ -21,7 +21,7 @@ async function check(browser) {
   const click=(key,value)=>button(key,value).click();
   const back=()=>page.keyboard.press('Escape');
   const state=s=>page.waitForSelector('main[data-state="'+s+'"]');
-  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Isle.SAVE_KEY)));
+  const saved=()=>page.evaluate(()=>new Isle.Archive(localStorage).read());
   const inspect=async name=>{
     await page.waitForTimeout(235);
     if(dest==='风铃岛.html') {
@@ -49,12 +49,12 @@ async function check(browser) {
   const load=async full=>{
     await page.evaluate(full=>{
       const I=Isle,R=I.RPG;
-      const p=I.createProfile({coins:90000,rpg:{lv:full?30:3,seed:19,refine:[10,10,10,10]}});
+      const p=I.createProfile({coins:90000,rpg:{lv:full?60:6,seed:19,refine:[10,10,10,10]}});
       const r=p.rpg;
-      if(!full) r.xp=R.threshold(3)-1;
-      for(const record of p.records.slice(0,full?24:2)) record.stars=record.bells=3;
+      if(!full) r.xp=R.threshold(6)-1;
+      for(const record of p.records.slice(0,full?45:5)) record.stars=record.bells=3;
       if(full) {
-        for(const id of R.NESTS.flat()) R.bond(R.capture(p,id,4),324);
+        for(const id of R.NESTS.flat()) R.bond(R.capture(p,id,4),R.petThreshold(R.PET_MAX_LEVEL));
         r.pet=18;
         for(let i=0;i<20;i++) {
           const {item}=R.gearDrop(p,8,0,'legend');
@@ -64,17 +64,17 @@ async function check(browser) {
         r.items[5]=r.items[7]=990;
         r.fish.fill(99);r.fishSeen.fill(true);
       }
-      localStorage.setItem(I.SAVE_KEY,I.serializeProfile(p));
+      new I.Archive(localStorage).add(full?'测试满级':'测试门槛',0,p);
     },full);
     await page.reload();
     await page.waitForFunction(()=>Isle.art.images.pantry && Object.values(Isle.art.images).every(img=>img.complete && img.naturalWidth>0));
   };
 
   await load(false);
-  await click('solo');await state('map');
+  await click('map');await click('solo');await state('map');
   assert.equal(await page.locator('.region-tab').count(),9);
   assert.match(await page.locator('.region-info').innerText(),/还差 1 经验/);
-  assert.ok(await button('stage',2).isDisabled());
+  assert.ok(await button('stage',5).isDisabled());
   await inspect('locked');
   await click('post');
   assert.ok(await button('deliver',1).isDisabled());
@@ -83,7 +83,7 @@ async function check(browser) {
   assert.ok(await button('partner',18).isDisabled());
   assert.match(await page.locator('.pet-preview').innerText(),/发条都城/);
   await inspect('unseen');await back();
-  assert.ok(await button('stage',15).isDisabled());
+  assert.ok(await button('stage',30).isDisabled());
   await load(true);
   await page.setViewportSize({width:844,height:390});
   await click('map');
@@ -91,7 +91,7 @@ async function check(browser) {
     await click('chapter',i);
     assert.equal(await page.locator('.region-tab[aria-pressed=true]').getAttribute('data-value'),String(i));
     assert.equal(await page.locator('.natives button').count(),2);
-    assert.equal(await page.locator('.map-card:enabled').count(),i<3?2:3);
+    assert.equal(await page.locator('.map-card:enabled').count(),5);
     if([0,5,6,8].includes(i)) await inspect('area'+i);
   }
   await click('chapter',5);await click('petPage',17);await inspect('evolved');
@@ -119,6 +119,15 @@ async function check(browser) {
   assert.equal(after.rpg.items[7],991);
   await page.reload();await click('village');await state('town');
   assert.equal((await saved()).rpg.pet,17);
+  await page.setViewportSize({width:1280,height:720});
+  await click('warp');await click('building','nursery');await state('town');await inspect('lodge');
+  await page.mouse.click(130,383);await state('folio');
+  const picked=Number(await page.locator('.pet-preview [data-action="partner"]').getAttribute('data-value'));
+  assert.notEqual(picked,17);
+  await click('partner',picked);await back();await state('town');
+  assert.equal((await saved()).rpg.pet,picked);
+  await page.mouse.click(130,383);await state('folio');
+  assert.notEqual(Number(await page.locator('.pet-preview [data-action="partner"]').getAttribute('data-value')),picked);
   assert.deepEqual(errors,[]);
   console.log(dest,'Level gates, regional previews, evolved companions, gear, stock and compact UI passed.');
 }

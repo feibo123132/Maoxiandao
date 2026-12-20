@@ -1,6 +1,6 @@
 // Drive ordinary inputs with looted gear. Count actual potion uses, independent of chest drops.
 const assert=require('node:assert/strict');
-const {run,provision}=require('./journey.cjs');
+const {run,prepareStage}=require('./journey.cjs');
 const I=globalThis.Isle;
 const seed=Number(process.argv.find(s=>s.startsWith('seed='))?.slice(5)) || 49171;
 for(const hero of [0,1,2,3]) {
@@ -8,7 +8,7 @@ for(const hero of [0,1,2,3]) {
   const r=profile.rpg, legs=[];
   let potions=0;
   for(const [stage,s] of I.STAGES.entries()) {
-    if(!process.argv.includes('--bare')) provision(profile);
+    prepareStage(profile,stage,process.argv.includes('--bare'));
     assert.ok(I.canEnter(profile,stage),I.entry(profile,stage).reason);
     const g=new I.Voyage({profile,stage});
     const casts=[0,0], step=g.step.bind(g), use=g.use.bind(g);

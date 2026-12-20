@@ -8,6 +8,26 @@ const {RPG:R,Quests:Q,REGIONS,STAGES,MONSTERS:M}=I;
 const profile=(seed=19)=>I.createProfile({rpg:{seed}});
 const voyage=(p,stage=0)=>new I.Voyage({profile:p,stage});
 
+test('difficulty raises both forms of mobs independently of boss health',()=>{
+  for(const [difficulty,mult] of [1.25,1.6,2].entries()) {
+    const start=new I.Voyage({profile:profile(),difficulty});
+    assert.equal(start.enemies[0].maxHp,[58,74,92][difficulty]);
+    for(const r of REGIONS) {
+      const stage=r.first+r.count-1;
+      const game=new I.Voyage({profile:profile(),stage,difficulty});
+      const spawn=kind=>game.spawn(kind,game.arenaX+897,game.endY,true);
+      for(const family of r.species) {
+        for(const kind of [family,M[family].adult]) {
+          const expected=Math.round(M[kind].hp*((1+stage*.062)*mult));
+          assert.equal(spawn(kind).maxHp,expected,kind);
+        }
+      }
+      const bossScale=r.bossScale*[.78,1,1.25][difficulty];
+      assert.equal(spawn(r.boss).maxHp,Math.round(M[r.boss].hp*bossScale),r.boss);
+    }
+  }
+});
+
 test('each of the nine regions requires its level and the whole preceding route',()=>{
   assert.equal(REGIONS.length,9);
   const p=profile();
@@ -35,11 +55,11 @@ test('each of the nine regions requires its level and the whole preceding route'
       p.records[i].stars=1;
     }
   }
-  assert.equal(I.unlock(p),23);
+  assert.equal(I.unlock(p),STAGES.length-1);
   assert.ok(I.canTrial(p));
-  for(const index of [-1,24,NaN,1.2,'3']) assert.equal(I.canEnter(p,index),false);
+  for(const index of [-1,STAGES.length,NaN,1.2,'3']) assert.equal(I.canEnter(p,index),false);
   p.records[2].stars=0;
-  assert.equal(I.entry(p,23).missing,2);
+  assert.equal(I.entry(p,STAGES.length-1).missing,2);
   assert.equal(I.canTrial(p),false);
   assert.equal(I.Post.unlocked(p,8),false);
   assert.equal(I.canRift(p,1),false);
@@ -47,7 +67,7 @@ test('each of the nine regions requires its level and the whole preceding route'
 
 test('rift sequence rotates through regional bosses without bypassing locked areas',()=>{
   const p=profile();
-  p.rpg.lv=30;
+  p.rpg.lv=R.MAX_LEVEL;
   for(const [i,r] of REGIONS.entries()) {
     assert.equal(STAGES[I.riftStage(i+1)].boss,r.boss);
     if(i>=1) assert.equal(I.canRift(p,i+1),false);
@@ -69,7 +89,7 @@ test('all local families appear in both forms with distinct art, stats and a reg
   let last=0;
   for(const r of REGIONS) {
     const levels=STAGES.slice(r.first,r.first+r.count);
-    assert.ok(levels.length>=2);
+    assert.equal(levels.length,5);
     const end=levels.at(-1);
     assert.equal(end.boss,r.boss);
     const encounters=new Set();
@@ -209,37 +229,62 @@ test('time stops before reversal, parry can be broken from behind, star gates re
   assert.equal(end.g.zones.length,6);
 });
 
-test('wild rolls vary and a completed dry streak guarantees a local sighting, once',()=>{
+test('each run has at most one wild pet and visible pets patrol walkable ground',()=>{
   assert.equal(new Set(R.NESTS.flat()).size,REGIONS.length*2);
   assert.ok(R.NESTS.every(pair=>pair.length===2 && !pair.includes(16)));
-  const p=profile(3);
-  for(const dry of [1,2]) {
+
+  for(const [rank,chance] of [.40,.32,.24,.16,.08].entries()) {
+    const r={seed:53021},draws=12000,found=new Set();
+    let count=0;
+    for(let i=0;i<draws;i++) {
+      const w=R.encounter(r,rank*2,0);
+      if(!w) continue;
+      assert.equal(w.rank,rank);
+      found.add(w.id);
+      count++;
+    }
+    assert.ok(Math.abs(count/draws-chance)<.015);
+    assert.deepEqual(found,new Set(R.NESTS[rank*2]));
+  }
+
+  for(const [stage,s] of STAGES.entries()) {
+    for(const seed of [97,19,8]) {
+      const g=voyage(profile(seed),stage);
+      assert.equal(g.wild.length,1);
+      const [w]=g.wild;
+      assert.equal(w.rank,Math.floor(s.area/2));
+      assert.ok(R.NESTS[s.area].includes(w.id) && w.y>0 && w.x<g.arenaX);
+      const floor=g.floor(w.x),start=w.x;
+      g.explore();
+      assert.notEqual(w.x,start);
+      for(let i=0;i<300;i++) {
+        g.explore();
+        assert.equal(g.floor(w.x),floor);
+        assert.ok(w.x>=w.left && w.x<=w.right);
+      }
+    }
+  }
+
+  const p=I.createProfile({rpg:{seed:3,dry:[2]}});
+  for(let run=0;run<3;run++) {
     p.rpg.seed=3;
     const g=voyage(p);
     assert.equal(g.wild.length,0);
     g.status='clear';
     I.bank(p,g);
-    assert.equal(p.rpg.dry[0],dry);
-    assert.equal(p.rpg.dry[1],0);
   }
-  p.rpg.seed=3;
-  const restored=I.createProfile(JSON.parse(I.serializeProfile(p))),g=voyage(restored);
-  assert.equal(g.wild.length,1);
-  const w=g.wild[0];
+  p.rpg.seed=19;
+  const g=voyage(p),[w]=g.wild;
   assert.equal(g.r.seen[w.id],false);
   g.players[0].x=w.x;
   g.explore();
   assert.ok(g.r.seen[w.id] && !g.r.pets[w.id]);
-  g.status='clear';I.bank(restored,g);
-  assert.equal(g.r.dry[0],0);
-  const found=new Set();
-  for(let s=1;s<300;s++) for(const o of voyage(profile(s)).wild) found.add(o.id);
-  assert.deepEqual(found,new Set(R.NESTS[0]));
 });
 
 test('feeding and net choice affect real odds, a perfectly aimed net may still fail, third miss ends the encounter',()=>{
   const g=voyage(profile()),r=g.r,w=g.wild[0];
   g.players[0].x=w.x;
+  g.players[0].y=w.y+28;
   w.rank=4;
   assert.ok(g.beginCatch());
   const odds=g.catchChance(),span=g.catchWidth();
@@ -274,11 +319,12 @@ test('each of the 19 companions evolves, learns an individual skill and retains 
     const buddy=r.pets[id] || R.capture(p,id,2);
     r.pet=id;
     R.bond(buddy,R.petThreshold(R.EVOLVE_LEVEL)-1);
+    assert.equal(R.petLevel(buddy),30);
     const g=voyage(p),hero=g.players[0];
     assert.equal(g.pet.grown,false);
     forms.add(R.petArt(id).join(':'));
     g.trainPet(1);
-    assert.equal(R.petLevel(buddy),R.EVOLVE_LEVEL);
+    assert.equal(R.petLevel(buddy),31);
     assert.ok(g.pet.grown && g.events.some(e=>e.type==='evolve'));
     forms.add(R.petArt(id,true).join(':'));
     assert.equal(R.petName(buddy),R.EVOLUTIONS[id][0]);
@@ -293,23 +339,25 @@ test('each of the 19 companions evolves, learns an individual skill and retains 
     assert.ok(g.petCD>0);
     const copy=I.createProfile(JSON.parse(I.serializeProfile(p)));
     assert.ok(R.evolved(copy.rpg.pets[copy.rpg.pet]));
-    R.bond(buddy,1000);
-    assert.equal(R.petLevel(buddy),10);
+    R.bond(buddy,R.petThreshold(R.PET_MAX_LEVEL));
+    assert.equal(R.petLevel(buddy),60);
   }
   assert.equal(forms.size,38);
   assert.equal(skills.size,19);
 });
 
-test('four guaranteed introductory slots change combat stats and armor reduces incoming damage',()=>{
+test('equipped items change combat stats and armor reduces incoming damage',()=>{
   const p=profile(),r=p.rpg;
   const g=voyage(p),hero=g.players[0];
   const power=hero.power,hp=hero.maxHp,mp=hero.maxMp;
-  for(let slot=0;slot<4;slot++) {
+  const slots=new Set();
+  for(let i=0;i<30 && slots.size<4;i++) {
     const {item}=R.gearDrop(p,3,0,'legend');
-    assert.equal(item.slot,slot);
     assert.ok(R.equip(r,item.id,0));
-    assert.ok(R.describeGear(item).length>=(slot ? 2 : 1));
+    assert.ok(R.describeGear(item).length>=(item.slot ? 2 : 1));
+    slots.add(item.slot);
   }
+  assert.equal(slots.size,4);
   g.sync();
   assert.ok(hero.power>power && hero.maxHp>hp && hero.maxMp>mp);
   assert.ok(g.stats.dash && g.stats.armor && g.stats.crit && g.stats.critDmg);

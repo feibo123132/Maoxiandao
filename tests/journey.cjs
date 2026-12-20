@@ -111,12 +111,25 @@ function provision(p) {
   if(r.lv>=8) r.paths[h]=h%2+1;
   while(r.items[0]<5 && R.buy(p,0)) {}
 }
+function prepareStage(p,stage,bare=false) {
+  let gate=I.entry(p,stage);
+  while(gate.missing<0 && gate.xp>0) {
+    if(!bare) provision(p);
+    const replay=new I.Voyage({profile:p,stage:stage-1});
+    const result=run(replay);
+    assert.ok(I.bank(p,replay),JSON.stringify(result));
+    const next=I.entry(p,stage);
+    assert.ok(next.xp<gate.xp,next.reason);
+    gate=next;
+  }
+  if(!bare) provision(p);
+}
 function campaign(hero,mode,options={}) {
   const p=I.createProfile({hero,rpg:{seed:options.seed || 49171},prefs:{difficulty:mode}});
   const results=[];
-  for(let stage=0;stage<24;stage++) {
-    if(!options.bare) provision(p);
-    assert.ok(I.canEnter(p,stage),I.entry(p,stage).reason);
+  for(let stage=0;stage<I.STAGES.length;stage++) {
+    prepareStage(p,stage,options.bare);
+    assert.ok(I.canEnter(p,stage),JSON.stringify({stage:stage+1,hero,lv:p.rpg.lv,reason:I.entry(p,stage).reason,last:results.at(-1)}));
     const g=new I.Voyage({profile:p,stage});
     g.huntPage=!!options.pages;
     const record=run(g,stage+1===options.trace);
@@ -150,4 +163,4 @@ if(require.main===module) {
   for(const r of (args.includes('--detail')?results:bad)) console.log(JSON.stringify(r));
   assert.equal(bad.length,0);
 }
-module.exports={run,campaign,sail,provision};
+module.exports={run,campaign,sail,provision,prepareStage};

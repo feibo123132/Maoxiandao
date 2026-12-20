@@ -1,5 +1,21 @@
 (() => {
   'use strict';
+  const embeddedSoundtrack = null;
+  const villageTracks = ['village-morning', 'village-afternoon', 'village-night'];
+  const fadeSeconds = .42;
+
+  function musicForScene(mode, game) {
+    if (['ending','clear','defeat'].includes(mode)) return null;
+    if (!game || mode==='title') return 'battle-08';
+    if (game.town) {
+      const hour = Number(game.time.slice(0,2));
+      return villageTracks[hour < 7 || hour >= 19 ? 2 : hour < 12 ? 0 : 1];
+    }
+    const area = game.level?.area;
+    if (game.courier || !Number.isInteger(area) || area < 0 || area > 8) return null;
+    return 'battle-'+String(area+1).padStart(2,'0');
+  }
+
   const freq = n => 440 * 2 ** ((n-69)/12);
   // Diatonic degrees, one symbol per eighth note. Dots are rests.
   const songs = [
@@ -44,13 +60,16 @@
   };
 
   class Sound {
-    constructor(settings) {
+    constructor(settings,{recordings=true}={}) {
       this.s = settings;
       this.track = 0;
       this.mode = 'title';
       this.ac = null;
       this.blocked = false;
       this.lastFx = {};
+      this.recordings = recordings;
+      this.recording = null;
+      this.outgoing = null;
     }
 
     open() {
@@ -70,6 +89,7 @@
         this.nextBeat = ctx.currentTime+.09;
         this.beat = 0;
         this.volume();
+        this.startRecording();
         this.timer = window.setInterval(()=>this.schedule(),60);
       } catch {
         this.blocked = true;
@@ -78,19 +98,99 @@
     }
 
     suspend() {
+      this.recording?.audio.pause();
+      if (this.outgoing) this.releaseOutgoing();
       if (this.ac?.state==='running') this.ac.suspend().catch(()=>{});
     }
 
     wake() {
       if (this.ac?.state==='suspended' && !document.hidden) this.ac.resume().catch(()=>{});
+      this.startRecording(true);
+    }
+
+    get musicLevel() {
+      const quiet = this.mode==='pause' || this.mode==='charm' || this.mode==='settings';
+      return this.s.muted ? 0 : this.s.music/100*(quiet ? .38 : 1);
     }
 
     volume() {
       if (!this.ac) return;
       const t = this.ac.currentTime;
-      const quiet = this.mode==='pause' || this.mode==='charm' || this.mode==='settings';
-      this.music.gain.setTargetAtTime(this.s.muted ? 0 : this.s.music*.0065*(quiet ? .38 : 1),t,.026);
+      const musicVolume = this.musicLevel;
+      if (this.recording) {
+        if (!musicVolume) this.recording.audio.pause();
+        else this.startRecording();
+      }
+      this.mixRecordings(musicVolume*.72);
+      const external = this.recording && !this.recording.audio.paused && this.recording.audio.readyState>=2;
+      this.music.gain.setTargetAtTime(external || this.outgoing ? 0 : musicVolume*.65,t,.06);
       this.fx.gain.setTargetAtTime(this.s.muted ? 0 : this.s.effects*.008,t,.018);
+    }
+
+    releaseTrack(audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+
+    releaseOutgoing() {
+      this.releaseTrack(this.outgoing.audio);
+      this.outgoing = null;
+    }
+
+    mixRecordings(volume) {
+      const time = this.ac.currentTime;
+      if (this.recording) {
+        const fade = Math.min(1,Math.max(0,(time-this.recording.fadeInAt)/fadeSeconds));
+        this.recording.audio.volume = volume*fade;
+      }
+      if (this.outgoing) {
+        const left = 1-(time-this.outgoing.fadeOutAt)/fadeSeconds;
+        if (left<=0 || !volume) this.releaseOutgoing();
+        else this.outgoing.audio.volume = Math.min(volume*left,this.outgoing.initialVolume);
+      }
+    }
+
+    startRecording(retry=false) {
+      const track = this.recording;
+      if (!track || track.failed || track.pending || !track.audio.paused ||
+          (track.denied && !retry) ||
+          this.s.muted || !this.s.music || !this.ac || document.hidden) return;
+      track.pending = true;
+      track.denied = false;
+      track.audio.play().catch(error=>{
+        track.denied = error.name==='NotAllowedError';
+      }).finally(()=>{ track.pending = false; });
+    }
+
+    selectRecording(name) {
+      if (name===(this.recording?.name ?? null)) return;
+      if (this.outgoing) this.releaseOutgoing();
+      const previous = this.recording?.audio;
+      if (previous && this.ac && !previous.paused && previous.readyState>=2) {
+        this.outgoing = {audio:previous, fadeOutAt:this.ac.currentTime, initialVolume:previous.volume};
+      } else if (previous) {
+        this.releaseTrack(previous);
+      }
+      this.recording = null;
+      if (!name) return;
+
+      const audio = new Audio();
+      const track = {name,audio,fadeInAt:Infinity,pending:false,failed:false};
+      this.recording = track;
+      audio.preload = 'none';
+      audio.loop = true;
+      audio.volume = 0;
+      audio.addEventListener('playing',()=>{
+        if (this.recording!==track) return;
+        track.fadeInAt = this.ac.currentTime;
+        this.volume();
+      });
+      audio.addEventListener('error',()=>{
+        track.failed = true;
+        if (this.recording===track) this.volume();
+      });
+      audio.src = embeddedSoundtrack?.[name] || 'assets/music/'+name+'.mp3';
     }
 
     scene(mode,g) {
@@ -105,6 +205,7 @@
         this.beat=0;
         if (this.ac) this.nextBeat=this.ac.currentTime+.16;
       }
+      if (this.recordings) this.selectRecording(musicForScene(mode,g));
       this.volume();
       if (mode==='clear'||mode==='defeat') {
         this.play(mode);
@@ -143,6 +244,16 @@
     schedule() {
       const ac=this.ac;
       if (!ac || ac.state!=='running') return;
+      if (this.recording || this.outgoing) {
+        const hasOutgoing = !!this.outgoing;
+        this.mixRecordings(this.musicLevel*.72);
+        if (hasOutgoing && !this.outgoing) this.volume();
+        const audio = this.recording?.audio;
+        if (this.outgoing || audio && !audio.paused && audio.readyState>=2) {
+          this.nextBeat=ac.currentTime+.08;
+          return;
+        }
+      }
       const song=songs[this.track], dt=30/song.bpm;
       if (this.nextBeat<ac.currentTime-.1) this.nextBeat=ac.currentTime+.02;
       while (this.nextBeat<ac.currentTime+.24) {

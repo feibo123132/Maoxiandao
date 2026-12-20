@@ -72,29 +72,45 @@ async function campaign(browser) {
       return {tick:g.tick,x:g.players[0].x,status:g.status,bells:g.bells,arena:g.arena,stars:g.result().stars};
     };`, '})()'].join('\n'));
   const drive = async (until,limit=5400) => page.evaluate(([goal,ticks])=>window.__drive(goal,ticks),[until,limit]);
-  await click('solo'); await click('hero',hero); await click('start');
+  const nextXP=()=>page.evaluate(()=>{
+    const {profile,stage}=window.__game;
+    return Isle.entry(profile,stage+1).xp || 0;
+  });
+  await click('village');await click('hero',hero);
+  await page.locator('#role-name').fill('旅人'+hero);
+  await click('createRole');await click('map');await click('solo');await click('start');
   await page.waitForFunction(()=>window.__game && window.__sim);
-  for (let stage=0;stage<24;stage++) {
+  for (let stage=0;stage<45;stage++) {
     assert.equal(await state(),'play');
     await drive('landscape',260);
-    if (stage%2===0) await snap('area-'+stage);
+    if (stage%5===0) await snap('area-'+stage);
     const atCamp=await drive('camp');
     assert.equal(atCamp.status,'charm',JSON.stringify(atCamp));
     if (stage===0) await snap('camp');
     await page.keyboard.press('3');
     assert.equal(await state(),'play');
     const arena=await drive('boss');
-    if(arena.status==='play') await snap('battle-'+stage);
-    if(stage===1 || stage===5 || stage===14 || stage===23) {
+    if(arena.status==='play' && stage%5===4) await snap('battle-'+stage);
+    if(stage===4 || stage===14 || stage===29 || stage===44) {
       await drive('full',90);
       await snap('burst-'+stage);
     }
-    const result=await drive('clear',4000);
+    const result=await drive('clear',7200);
     console.log('Stage '+(stage+1),result.status,'bells',result.bells,'stars',result.stars,'x',Math.round(result.x));
     assert.equal(await state(),'clear');
     assert.equal(result.bells,3);
     assert.equal(result.stars,3);
-    if(stage===0 || stage===5 || stage===23) await snap('win-'+stage);
+    if(stage===0 || stage===14 || stage===44) await snap('win-'+stage);
+    let needed=await nextXP();
+    while(needed>0) {
+      await click('restart');
+      assert.equal((await drive('camp')).status,'charm');
+      await page.keyboard.press('3');
+      assert.equal((await drive('clear',7200)).status,'clear');
+      const remaining=await nextXP();
+      assert.ok(remaining<needed);
+      needed=remaining;
+    }
     await click('next');
   }
   assert.equal(await state(),'ending');
@@ -139,7 +155,7 @@ async function campaign(browser) {
   await click('deliver',0);await page.keyboard.press('Escape');await click('village');
   await click('map');
   await click('shop');
-  const save = () => page.evaluate(()=>JSON.parse(localStorage.getItem(Isle.SAVE_KEY)));
+  const save = () => page.evaluate(()=>new Isle.Archive(localStorage).read());
   const before = await save();
   await click('buy','power');
   await page.reload();
@@ -147,15 +163,15 @@ async function campaign(browser) {
   assert.equal(after.coins,before.coins-90);
   assert.equal(after.upgrades.power,1);
   assert.ok(after.trials[hero*3+1]>0);
-  assert.equal(after.records.reduce((n,r)=>n+r.bells,0),72);
-  assert.equal(after.records.reduce((n,r)=>n+r.stars,0),72);
-  assert.equal(after.rpg.lore.filter(Boolean).length,24);
+  assert.equal(after.records.reduce((n,r)=>n+r.bells,0),135);
+  assert.equal(after.records.reduce((n,r)=>n+r.stars,0),135);
+  assert.equal(after.rpg.lore.filter(Boolean).length,45);
   assert.equal(after.rpg.rift,1);
   assert.ok(after.rpg.post.every(r=>r.time>0 && r.path.length>0));
   await click('map'); await click('ending');
   assert.equal(await state(),'ending');
   assert.deepEqual(errors,[]);
-  console.log('All 24 levels, 72 bells, 24 notes, trial, rift, nine postal courses, ending, shop and reload passed.');
+  console.log('All 45 levels, 135 bells, 45 notes, trial, rift, nine postal courses, ending, shop and reload passed.');
 }
 (async()=>{
   fs.mkdirSync(out,{recursive:true});

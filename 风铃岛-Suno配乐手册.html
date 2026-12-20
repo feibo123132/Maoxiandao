@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>风铃岛 · 十二封声音来信</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f1e7;color:#183733;font-family:"Microsoft YaHei UI",sans-serif}
+button{font:inherit;cursor:pointer;color:inherit;border:0;background:transparent}button:focus-visible,summary:focus-visible{outline:3px solid #f7a436;outline-offset:2px}
+header,main,footer{width:min(1210px,94vw);margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:25px 0 20px}
+header b{font: bold 25px SimSun,serif;letter-spacing:3px}header span,.label,small{font:600 11px Consolas,monospace;letter-spacing:1.7px}
+header span{color:#8b6437}main{display:grid;grid-template-columns:280px minmax(0,1fr);gap:28px}
+aside{padding:6px 0}nav{display:grid;gap:3px}nav button{display:grid;grid-template-columns:27px minmax(0,1fr) 35px;align-items:center;gap:7px;text-align:left;font-weight:600;padding:11px 14px;border-radius:8px}
+nav small{opacity:.66}nav button:hover{background:#e8e2d3}nav button[aria-pressed=true]{color:white;background:#175449}nav button[aria-pressed=true] small{color:#f3ce86;opacity:1}
+nav .label{margin:14px 0 9px 8px;color:#7c765c}nav .label:first-child{margin-top:0}nav .label::after{content:"";display:inline-block;width:42px;margin-left:13px;vertical-align:middle;border-top:1px solid #cec3a8}
+section{border-radius:17px;overflow:hidden;background:#fffefa;box-shadow:0 10px 40px #223c2811}
+.cover{color:white;min-height:227px;display:flex;align-items:flex-end;position:relative;background:#21534e;isolation:isolate;padding:27px 34px}
+.cover::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#071f29e8,transparent 105%),linear-gradient(0deg,#1124299c,transparent 70%);z-index:-1}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.cover .label{color:#ffe1a4;font-size:14px}h1{font:700 clamp(25px,3vw,39px)/1.25 SimSun,serif;letter-spacing:2px;margin:14px 0}
+.cover p{max-width:32em;font-size:15px;margin:0;line-height:1.75;text-shadow:0 1px 3px #0009}
+.content{padding:23px 32px 27px}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+strong{font-size:15px}#meta{color:#337567;font-size:14px;letter-spacing:.5px}#counter{font:13px Consolas;color:#70664c}
+textarea{resize:none;width:100%;padding:17px 19px;background:#f4f6ee;border:1px solid #dde3d6;color:#203832;border-radius:10px;font:17px/1.57 Georgia,serif;margin:14px auto 7px;display:block}
+.copy,#play{background:#175449;color:white;font-weight:600;padding:11px 21px;border-radius:30px;font-size:14px}
+.copy:hover,#play:hover{background:#28786a}.outline{color:#215a50;background:#fff;border:1px solid #bfd2c5}
+.outline:hover{color:white}.actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}#msg{font-size:13px;color:#336a59}
+details{margin:18px auto 0;border-top:1px solid #e5dfce;padding-top:14px;font-size:14px;line-height:1.7}summary{cursor:pointer;font-weight:600}
+#refine{font:16px/1.55 Georgia,serif;color:#495d55;user-select:all}.listen{font-size:14px;line-height:1.8;margin:15px 0 0;color:#5c594c}
+.listen b{color:#9c6023;margin-right:12px}.motif{background:#f5ebd3;border:1px solid #e7d8b4;border-radius:13px;padding:17px 18px;margin-top:18px}
+.motif p{font:18px Georgia,serif;letter-spacing:1px;margin:12px 0 15px}#play{padding:7px 14px;font-size:13px}a{color:#356052;text-underline-offset:4px;font-size:13px}
+footer{font-size:13px;line-height:1.85;color:#58665c;padding:19px 0 28px}footer p{margin:4px 0}footer b{color:#1c554d}
+@media(max-width:840px){main{grid-template-columns:1fr;gap:12px}nav{grid-template-columns:repeat(3,1fr)}nav .label{grid-column:1/-1;margin:6px 0}nav button{display:block;font-size:13px;padding:9px 5px;text-align:center;background:#eae7db}nav small{display:none}
+.motif{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:13px;margin-top:12px}.motif p{margin:0;font-size:15px}
+header span{display:none}header{padding:16px 0 6px}.content,.cover{padding:20px}.cover{min-height:190px}textarea{font-size:16px}}
+</style>
+<header><b>风铃岛 · 十二封声音来信</b><span>WINDCHIME ISLE　 /　 ORIGINAL SCORE　 /　 01—12</span></header>
+<main>
+<aside>
+<nav aria-label="曲目"></nav>
+<div class="motif"><strong>故乡的七个音</strong><p>F♯ A B A　|　F♯ E D</p>
+<div class="actions"><button id="play">▶ 试听乐句</button><a id="wav" download="风铃岛-故乡的七个音.wav">下载 WAV</a></div>
+<audio id="audio" preload="none"></audio></div>
+</aside>
+<section>
+<div class="cover"><img alt="" id="art"><div><div class="label" id="area"></div><h1></h1><p id="idea"></p></div></div>
+<div class="content">
+<div class="row"><strong id="meta"></strong><span id="counter"></span></div>
+<textarea readonly aria-label="Suno 英文提示词" spellcheck="false"></textarea>
+<div class="actions"><button class="copy" id="copy">复制主提示词</button><button class="copy outline" id="full">复制含精修词的长版</button><span aria-live="polite" id="msg"></span></div>
+<details><summary>精修词 · 想进一步控制编曲时再加</summary><p id="refine"></p></details>
+<p class="listen"><b>试听时留意</b><span id="ear"></span></p>
+</div></section>
+</main>
+<footer>
+<p><b>先做清晨，再做星海。</b> 在 Suno 的 Songs → Simple → Song description 粘贴单首英文主提示词。若有 Instrumental 选项，请开启。遇到长度限制时保留主提示词，长版可用于精修。</p>
+<p><b>七音试听</b> 取自游戏村庄开头的旋律，重新合成为钢琴与风铃音色，方便对照。文字生成无法保证准确还原音高、节拍和循环点。选曲时连续放三轮，检查旋律是否耐听、战斗音效是否清晰、首尾能否接上。</p>
+</footer>
+<script>
+const tracks=[
+  [
+    "风车丘陵",
+    "风车先跑了",
+    "meadow",
+    "D 大调",
+    "136",
+    "4/4",
+    "让橡果猪冲锋时的笨重，衬出冒险者跳起来的轻巧。",
+    "一拍之内能跟着点头。拉琴的长线条要跨过鼓点，让人想一直往前跑。",
+    "Instrumental fantasy platformer battle, 136 BPM, D major, 4/4. Start mid-stride with a springy mandolin offbeat and bouncing upright bass. A wooden flute calls F# A B A, a nimble fiddle answers F# E D. Let the tune leap over the bar line. When the boar charges, bassoon doubles the stomping low strings, then tumbles into a playful rest. Return on a tambourine pickup. Sunlit, crisp, light on its feet. Loopable, no voices.",
+    "Give the fiddle an eight-bar soaring second tune over the same skipping bass. Let the last two bars thin to mandolin and brushed frame drum. Keep bell accents rare and mellow."
+  ],
+  [
+    "萤灯密林",
+    "月亮的另一只翅膀",
+    "forest",
+    "B 小调",
+    "112",
+    "6/8",
+    "蝶后的倒影晚半拍出手。让旋律也有一个会追上它的影子。",
+    "闭眼能听清两条旋律先后起飞，脚下仍有稳定的奔跑感。",
+    "Instrumental enchanted forest battle. B minor, lilting 6/8, dotted quarter 112. Pizzicato violas and a low hand drum keep a quick two-beat chase. Breath-soft alto flute plays F# A B A. Celesta shadows it one beat late, then takes the lead as the flute follows. A brief D major clearing glows through harp harmonics. Tighten the canon on the return. Dark velvet bass, luminous treble, seamless circular phrasing. No vocals.",
+    "Keep the two leads just off center on opposite sides. Let them meet in unison for a single bar before the echo slips behind again. No long ambient opening."
+  ],
+  [
+    "鸣雷遗迹",
+    "钟楼在第三道雷后醒来",
+    "temple",
+    "E 多利亚调式",
+    "144",
+    "4/4",
+    "三道雷接连落下，古钟在第四拍才回答。让玩家记住那一拍的重量。",
+    "鼓点停下时，弦乐仍然在跑。钟声要像从远处传来，给战斗音效留位置。",
+    "Instrumental orchestral action RPG, E Dorian, 144 BPM, 4/4. Open on racing spiccato cellos grouped 3+3+2 over a steady kick. Three rising horn calls chase one another across the stone ruins. On beat four, one deep bronze bell blooms above the running strings. Violins stretch F# A B A into a broad skyward tune. Drop the drums for two bars, then drive straight back into the ostinato. Noble, electric, loopable. No choir or voices.",
+    "Keep the bell pitched low and distant, with a short tail. Use the bright C# of E Dorian at the top of the string melody. Avoid trailer impacts and literal thunder."
+  ],
+  [
+    "珊瑚海岸",
+    "潮水有两次心跳",
+    "reef",
+    "A 大调",
+    "124",
+    "4/4",
+    "第一道浪从脚下涌出，第二道浪折回来。旋律去时上行，回来时倒着弹。",
+    "低音要有弹性，退潮时只剩贝斯和鼓也能让人跟着摇摆。",
+    "Instrumental tropical jazz-fusion battle, A major, 124 BPM. A buoyant fingerstyle bass pushes ahead of the beat against tight kick, rim and shaker. Marimba climbs E F# A B, clean electric guitar sends it back B A F# E like a returning wave. Rhodes ninth chords shimmer underneath. Pull down to bass and rim for two bars, then bring both melodies together in harmony. Clear, salty, agile game loop. No vocals.",
+    "Use muted guitar upstrokes and little gaps in the marimba line. Keep the groove taut even when the harmony opens out. No beach ambience or splash samples."
+  ],
+  [
+    "霜雪之国",
+    "暴雪中，一扇亮着的窗",
+    "frost",
+    "B 小调",
+    "132",
+    "4/4",
+    "冰面上的速度来自低弦，温度来自一把独奏大提琴。避风口出现时，音乐也露出一小块暖色。",
+    "即使撤掉高音，底下也有清晰的行进节奏。最感人的一句要留给大提琴。",
+    "Instrumental winter battle score, 132 BPM, B minor. Muted violas race in even eighths beneath a broad, aching solo cello melody. A few glassy piano notes trace F# A B A above soft rolling toms. As the blizzard closes in, cut the high strings for four bars. The cello finds D major over the same pulse, a warm window in the snow. Rebuild from the low ostinato for a natural loop. Restrained, brave, no vocals or choir.",
+    "Let the cello hold long notes across the fast pulse. Keep high strings silky and quiet. Carry the final bass pickup underneath the returning piano figure."
+  ],
+  [
+    "地心熔炉",
+    "矿灯未熄",
+    "forge",
+    "D 小调",
+    "148",
+    "4/4",
+    "四次敲击里最后一下留空。热浪扑来时，旋律从低铜管里抬起头。",
+    "要能哼出旋律。金属敲击只是给矿工打拍子，别让整首变成连续轰炸。",
+    "Instrumental volcanic forge battle, D minor, 148 BPM. Low strings hammer a clipped three-hit riff with a fourth hit missing. Palm-muted baritone guitar locks to dry floor toms. A resonant iron strike marks every fourth bar. Trombones growl F A Bb A, then a single horn carries a fiercely hopeful melody over ascending strings. Reverse the bass descent as the lava surges back. Tight low end, repeating pickup, no vocals.",
+    "Give the brass melody longer breaths than the guitar riff. Strip down to a glowing viola line and quiet drum pulse before the reprise. No industrial noise wash or giant final hit."
+  ],
+  [
+    "发条都城",
+    "偷走一秒的金鸮",
+    "brass",
+    "E 小调",
+    "152",
+    "4/4",
+    "金鸮让齿轮停住时，整个乐队也悬在半空。下一拍，发条开始倒转。",
+    "留白只有一拍，回来时能听出音符次序反了，脚下的速度始终没变。",
+    "Instrumental clockwork chamber-funk battle. E minor, 152 BPM, 4/4. Dry harpsichord and pizzicato strings trade interlocking sixteenths above a nimble muted bass. A sly clarinet sings F# A B A. At the turn, freeze the whole ensemble for exactly one beat. Restart with the figure backwards, A B A F#, on tuned wooden keys. A broad string melody rides above the machinery. Precise, witty, loop-ready. No voices.",
+    "Use a single one-beat stop in the middle, not on every phrase. Let the bass keep marking groups of four around the displaced accents. No ticking sound effect or shrill music box."
+  ],
+  [
+    "听风竹境",
+    "一叶过肩",
+    "bamboo",
+    "D 宫五声",
+    "138",
+    "4/4",
+    "宗师摆好架势，琵琶先试探，竹笛只在空隙里还手。最精彩的是两个人都没出手的那半拍。",
+    "笛声有呼吸，板鼓有分寸。拿掉大鼓以后，拨弦本身仍像一场对招。",
+    "Instrumental wuxia duel, 138 BPM, 4/4, D major pentatonic. Dry pipa strikes a short challenge. A breathy low qudi bamboo flute answers F# A B A, then slips down F# E D. Muted guzheng strings and a taut Chinese hand drum keep the footwork light. Leave half a beat of silence before each decisive reply. Swap lead and accompaniment for the second pass. Close, graceful, fierce. Circular ending, no vocals.",
+    "Use idiomatic pipa tremolo only at the peak. Let a single guzheng bend hang across the pause. Keep the flute low and rounded, with an uncluttered center and no massed orchestra."
+  ],
+  [
+    "漫天星海",
+    "星星可以晚一点回家",
+    "cosmos",
+    "B 小调 → D 大调",
+    "156",
+    "4/4",
+    "最后一封信写着，星星可以晚一点回家。让玩家打到终点时，忽然听见出门那天的早晨。",
+    "高潮先撤掉鼓，让清晨的七个音独自响完。随后乐队接过旋律，才是全曲最有力量的地方。",
+    "Instrumental final battle, 156 BPM. B minor strings race over a pulsing analog bass. Glassy piano retraces the hero's steps in reverse, D E F# A B A F#. At the peak, drums fall away for two bars. A tiny village piano plays F# A B A, F# E D in D major. Horns and strings take up that same melody in long, radiant notes above double-time drums. Tender, immense, hard-won. Pivot through F#7 to the opening. No voices or choir.",
+    "Hold back the full ensemble until after the exposed piano phrase. Keep the fast arpeggio audible under the long horn notes. Use a quiet pickup back into B minor instead of a victory cadence."
+  ],
+  [
+    "风铃村 · 清晨",
+    "第一扇窗开了",
+    "plaza",
+    "D 大调",
+    "72",
+    "4/4",
+    "风铃广场还没有人，花眠庭院传来开窗声。这是整部游戏里第一次听到完整的家乡旋律。",
+    "第一遍独奏就能让人记住。第二遍多出一支木管，像有人推门来向你问早。",
+    "Instrumental cozy village morning, D major, 72 BPM, 4/4. Begin alone on close felt piano. Play F# A B A, F# E D, lingering on the first and last notes. Let fingerpicked nylon guitar enter under the answer. On the repeat, a mellow clarinet joins like a neighbor opening a window. Soft Dadd9 and Gmaj7 chords, one small brass chime at the phrase turn. Intimate room, breathing spaces, gentle loop. No voices.",
+    "Shape the melody over two bars with a long first note, two short rising notes and a slow settling answer. Add a quiet pizzicato bass only on the second pass. Keep the rhythm free of strong drum hits."
+  ],
+  [
+    "风铃村 · 午后",
+    "蜂蜜铺多找了一枚硬币",
+    "bazaar",
+    "G 大调",
+    "96",
+    "4/4 轻摇摆",
+    "集市有人讨价还价，码头有人把鱼装进篮子。让两件乐器礼貌地抢对方最后一个音。",
+    "低音让人想走路，旋律偶尔迟到半拍。循环两三遍后，还能自在地读完村民的对白。",
+    "Instrumental small-town market stroll, G major, 96 BPM, gentle swing. A warm hollow-body jazz guitar plays B D E D. A playful clarinet steals the last note and answers B A G. Upright bass walks in two, brushes whisper on the snare. A tiny accordion slips in for a sunny middle eight, then leaves the guitar alone again. Soft sixth chords, human timing, easy conversational volume. Loop on the bass pickup. No vocals.",
+    "Leave every fourth phrase nearly empty for dialogue. Use short warm guitar notes and a soft squeeze of accordion, no exaggerated comedy. Return with the two soloists exchanging roles."
+  ],
+  [
+    "风铃村 · 深夜",
+    "落帆以后，灯还在",
+    "pier",
+    "F 大调",
+    "65",
+    "4/4",
+    "落帆码头只剩几盏灯，月轮星院还有人等你交还最后一封信。让归来的感觉比胜利更久一点。",
+    "海的起伏交给和弦。旋律结束后，留一整小节让人喘口气，再轻轻接回开头。",
+    "Instrumental harbor nocturne, F major, 65 BPM. A soft felt piano plays C D, then A G F, with a full bar of breathing room. Muted viola takes the next phrase over warm Rhodes and a rocking bass in open fifths. Briefly drift through D minor, then let a single distant chime answer A C D C, A G F. Fmaj9, Bbmaj7, gentle suspended turnaround. Quiet, intimate, safe to linger in. No percussion, no vocals, no fade.",
+    "Keep the viola close and intimate. Let the electric piano sustain beneath each rest like harbor lights reflected in dark water. Finish on a soft C suspended chord leading naturally to the first F."
+  ]
+];
+const $=selector=>document.querySelector(selector);
+const two=n=>String(n).padStart(2,'0');
+const field=$('textarea');
+function fit(){
+  field.style.height='auto';
+  field.style.height=(field.scrollHeight+3)+'px';
+}
+let index=9;
+function select(i){
+  index=i;
+  const [place,title,art,key,bpm,meter,story,ear,prompt,tail]=tracks[i];
+  $('#area').textContent=two(i+1)+'　 /　'+place;
+  $('h1').textContent=title;
+  $('#art').src='assets/'+art+'.webp';
+  $('#idea').textContent=story;
+  $('#ear').textContent=ear;
+  $('#meta').textContent=key+'　·　'+bpm+' BPM　·　'+meter;
+  $('#counter').textContent='SIMPLE　/　'+prompt.length+' 字符';
+  field.value=prompt;
+  $('#refine').textContent=tail;
+  $('details').open=false;
+  $('#msg').textContent='';
+  document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+  fit();
+}
+tracks.forEach(([name,title,,key,bpm],i)=>{
+  if(i===0 || i===9){
+    const group=document.createElement('div');
+    group.className='label';
+    group.textContent=i===0?'战斗　BATTLE':'村庄　HOME';
+    $('nav').append(group);
+  }
+  const btn=document.createElement('button');
+  btn.innerHTML='<small>'+two(i+1)+'</small>'+name+'<small>'+bpm+'</small>';
+  btn.title=title;
+  btn.onclick=()=>select(i);
+  $('nav').append(btn);
+});
+async function copy(full){
+  const [prompt,tail]=tracks[index].slice(8);
+  const text=full?prompt+' '+tail:prompt;
+  field.value=text;
+  fit();
+  $('#counter').textContent=(full?'EXTENDED':'SIMPLE')+'　/　'+text.length+' 字符';
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true;}
+  catch{
+    field.focus();field.select();
+    try{ok=document.execCommand('copy');}catch{}
+  }
+  $('#msg').textContent=ok?'已复制，可粘贴到 Suno':'已选中文字，请手动复制';
+}
+$('#copy').onclick=()=>copy(false);
+$('#full').onclick=()=>copy(true);
+field.onclick=()=>field.select();
+window.addEventListener('resize',fit);
+select(index);
+// Original village phrase, one unit per eighth note at 72 BPM.
+function sketch(){
+  const rate=44100,unit=30/72;
+  const wave=new Float32Array(Math.round(rate*unit*64));
+  const tau=2*Math.PI;
+  function tone(note,at,gain,length,soft=false){
+    const start=Math.round(rate*unit*at),hz=440*2**((note-69)/12);
+    const count=Math.min(Math.floor(length*rate),wave.length-start);
+    for(let i=0;i<count;i++){
+      const t=i/rate,a=t*tau*hz;
+      const env=(1-Math.exp(-t*(soft?16:135)))*Math.min(1,(count-i)/(.16*rate));
+      const body=(Math.sin(a)+.31*Math.sin(a*1.0015)+.23*Math.sin(a*2.001)*Math.exp(-1.3*t))*Math.exp(-(soft?.75:1.5)*t);
+      const chime=(.15*Math.sin(a*3.008)+.09*Math.sin(a*4.18)+.035*Math.sin(a*6.76))*Math.exp(-4.7*t);
+      wave[start+i]+=gain*env*(body+(soft?0:chime));
+    }
+  }
+  const melody=[66,69,71,69,66,64,62],times=[0,4,6,8,11,13,16];
+  for(const bar of [0,32]) melody.forEach((n,i)=>{
+    tone(n,bar+times[i],i===0?.29:.245,i===6?4:2.4);
+    if(bar && [0,3,6].includes(i)) tone(n+12,bar+times[i]+.03,.052,2.8);
+  });
+  [[50,57,64],[47,54,62],[43,50,59],[45,52,62]].forEach((chord,i)=>{
+    chord.forEach((n,j)=>tone(n,32+8*i+j*(i===3?1:2),.099-j*.018,4.4,true));
+  });
+  tone(61,60,.04,1.6,true);
+  for(let i=wave.length-1;i>rate*.16;i--)wave[i]+=.085*wave[i-Math.round(rate*.16)];
+  const buffer=new ArrayBuffer(44+wave.length*2),v=new DataView(buffer);
+  const ascii=(pos,s)=>[...s].forEach((c,i)=>v.setUint8(pos+i,c.charCodeAt(0)));
+  const u16=(pos,n)=>v.setUint16(pos,n,true),u32=(pos,n)=>v.setUint32(pos,n,true);
+  ascii(0,'RIFF');u32(4,buffer.byteLength-8);ascii(8,'WAVEfmt ');u32(16,16);u16(20,1);u16(22,1);
+  u32(24,rate);u32(28,rate*2);u16(32,2);u16(34,16);ascii(36,'data');u32(40,wave.length*2);
+  let peak=0;
+  for(const x of wave)peak=Math.max(peak,Math.abs(x));
+  wave.forEach((x,i)=>v.setInt16(44+2*i,Math.round(28500*x/peak*Math.min(1,(wave.length-i)/(rate*.2))),true));
+  return new Blob([buffer],{type:'audio/wav'});
+}
+const player=$('#audio');
+function prepare(){
+  if(!player.src) $('#wav').href=player.src=URL.createObjectURL(sketch());
+}
+$('#wav').href='#';
+$('#wav').onclick=prepare;
+$('#play').onclick=async()=>{
+  prepare();
+  if(!player.paused){player.pause();return;}
+  try{await player.play();}catch{$('#msg').textContent='请下载 WAV 试听';}
+};
+player.onplay=()=>$('#play').textContent='Ⅱ 暂停试听';
+player.onpause=()=>$('#play').textContent='▶ 试听乐句';
+</script>
+</html>

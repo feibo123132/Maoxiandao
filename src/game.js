@@ -80,7 +80,7 @@
       return {
         hero, def, index, x, y:ground.y, vx:0, vy:0, dir:1, hp, maxHp:hp,
         ground, safeX:x, safeY:ground.y, coyote:6, jumps:2, jumpBuffer:0, bounce:0,
-        action:'', actionTime:0, attack:0, chain:0, chainTime:0, dash:0, dashCD:0,
+        action:'', actionTime:0, attack:0, attackRemainder:0, chain:0, chainTime:0, dash:0, dashCD:0,
         skill:0, skillCD:0, ult:0, energy:0, hit:0, inv:0, ticks:0, knock:0,
         mp,maxMp:mp,techCD:0,potionCD:0,fury:0,path:0,echo:false,
         plunge:false, ward:false, power:1 + this.upgrades.power*.08, stride:0
@@ -90,17 +90,19 @@
     spawn(kind, x, y, sentry = false) {
       const def = MONSTERS[kind];
       const platform = y ? this.platforms.find(p => p.y === y && x >= p.x && x <= p.x+p.w) : this.floor(x);
-      const scale = (def.boss ? this.bossScale || 1 : 1 + this.stage*.075) * this.rule.health;
+      const scale = def.boss
+        ? (this.bossScale || 1) * this.rule.bossHealth
+        : (1 + this.stage*(Isle.REGIONS ? .062 : .075)) * this.rule.mobHealth;
       const hp = Math.round(def.hp * scale);
       const anchorY = platform.y - (def.flying ? (def.boss ? 65 :
         ['bee','drone','snowlet','crane'].includes(def.family || kind) ? 114 : 60) : 0);
       if (!def.flying) x=clamp(x,platform.x+30,platform.x+platform.w-30);
       const e = {
         kind, def, x, y:anchorY, home:x, anchorY, ground:platform, dir:-1, hp, maxHp:hp,
-        power:Math.round(def.damage * this.rule.damage*(def.boss && !this.bossScale ? 1 : 1+this.level.area*.033)),
+        power:Math.round(def.damage * this.rule.damage*(def.boss && !this.bossScale ? 1 : 1+this.level.area*.066+(this.level.part || 0)*.015)),
         state:'idle', timer:0, sentry, mode:0,
         cd:24+Math.floor(this.random()*40), vx:0, vy:0, hit:0, cold:0, burn:0, stagger:0,
-        originX:x, originY:anchorY, targetX:0, targetY:0, used:false, touched:new Set(), phase:0
+        originX:x, originY:anchorY, targetX:0, targetY:0, used:false, touched:new Set(), phase:0, walking:false, stride:0
       };
       this.enemies.push(e);
       return e;
@@ -190,11 +192,11 @@
         this.endWait = 48;
         this.shots.length = 0;
         this.zones.length = 0;
-        this.emit('portal',this.gate,this.endY-90,{boss:!!this.boss});
+        if(!this.giant) this.emit('portal',this.gate,this.endY-90,{boss:!!this.boss});
       }
       if (this.endWait > 0) this.endWait--;
       if (!this.alive.length) this.status = 'defeat';
-      if (this.open && !this.endWait && this.alive.some(p => p.x > this.gate-42 && Math.abs(p.y-this.endY)<137)) {
+      else if (this.open && !this.endWait && (this.giant || this.alive.some(p => p.x > this.gate-42 && Math.abs(p.y-this.endY)<137))) {
         this.finishTime = this.tick;
         this.status = 'clear';
       }
@@ -343,10 +345,14 @@
       p.chain = p.chain % 3 + 1;
       p.chainTime = 40;
       p.action = 'attack';
-      p.actionTime = [p.chain === 3 ? 21 : 15,17,22,p.chain===3 ? 16 : 11][p.hero];
-      p.duration = p.actionTime;
-      p.strike = p.duration - [3,6,7,3][p.hero];
-      p.attack = p.duration;
+      const speed=1+(this.stats?.attackSpeed || 0)/100;
+      const duration=[p.chain === 3 ? 21 : 15,17,22,p.chain===3 ? 26 : 14][p.hero];
+      const windup=[3,6,7,p.chain===3 ? 7 : 4][p.hero];
+      // Carry the fractional tick so even small attack-speed bonuses affect repeated attacks.
+      const ticks=duration/speed+p.attackRemainder;
+      p.attack = p.actionTime = p.duration = Math.round(ticks);
+      p.attackRemainder=ticks-p.duration;
+      p.strike = p.duration-Math.max(1,Math.round(windup/speed));
     }
 
     shot(p,type,speed,vy,damage,time,size,pierce=false) {
@@ -396,7 +402,7 @@
         this.emit('bow',p.x,p.y-58,{heavy});
       } else if (p.hero===3) {
         this.emit('fist',p.x+p.dir*74,p.y-58,{dir:p.dir,up:heavy});
-        this.blast(p,p.x+p.dir*46,p.y-54,heavy ? 92 : 70,69,heavy ? 41 : 23,'punch');
+        this.blast(p,p.x+p.dir*40,p.y-54,heavy ? 73 : 53,69,heavy ? 36 : 22,'punch');
       } else {
         const radius = heavy ? 172 : 139;
         this.emit('slash',p.x,p.y-55,{dir:p.dir,chain:p.chain,radius});
@@ -420,7 +426,7 @@
         this.blast(p,p.x,p.y-73,278,185,43,'frost');
       } else if (p.hero===3 && p.skill%5===0) {
         this.emit('fist',p.x+p.dir*106,p.y-36-p.skill*2,{dir:p.dir});
-        this.blast(p,p.x+p.dir*73,p.y-68,125,95,27,'flurry');
+        this.blast(p,p.x+p.dir*68,p.y-68,108,95,24,'flurry');
       } else if (!p.hero && p.skill%8 === 0) {
         this.emit('spin',p.x,p.y-52,{dir:p.skill%16 === 0 ? -1 : 1});
         this.blast(p,p.x,p.y-60,212,134,37,'spin');

@@ -15,9 +15,13 @@
   const ghosts=I.REGIONS.map(region=>region.boss);
 
   class Voyage extends Adventure {
-    constructor({profile,hero=profile.hero,stage=0,difficulty=profile.prefs.difficulty,rift=0}) {
+    constructor({profile,hero=profile.hero,stage=0,difficulty=profile.prefs.difficulty,rift=0,giant=null}) {
+      if(giant) {
+        if(rift || !Object.hasOwn(I.GIANTS,giant) || !I.canGiant(profile)) throw new RangeError('隐藏副本尚未开放');
+        stage=STAGES.length-1;
+      }
       const r=profile.rpg;
-      super({hero,stage,difficulty,upgrades:profile.upgrades,seed:Math.floor(random(r)*1e8)});
+      super({hero:r.job ?? hero,stage,difficulty,upgrades:profile.upgrades,seed:Math.floor(random(r)*1e8)});
       this.profile=profile;
       this.r=r;
       this.goods=[];
@@ -38,10 +42,11 @@
       this.air=420;
       this.dirty=true;
       this.rift=rift;
+      this.giant=giant;
       // Story bosses face improving gear and talents. Trials have a fixed loadout and rifts scale by layer.
-      if(!rift) this.bossScale=1.7+this.level.area*.12;
+      if(!rift && !giant) this.bossScale=I.REGIONS[this.level.area].bossScale;
       this.sync(true);
-      if (rift) this.initRift();
+      if (rift || giant) this.initArena();
       else this.setLandmarks();
     }
 
@@ -66,7 +71,7 @@
       p.power=1+this.upgrades.power*.08+s.damage/100;
       this.pet.id=s.pet.id;
       this.pet.grown=RPG.evolved(s.pet);
-      this.pet.damage=10+3*s.pet.rank+RPG.petLevel(s.pet);
+      this.pet.damage=RPG.petDamage(s.pet);
       this.maxAir=Math.round(420*(1+s.air/100));
       this.air=full ? this.maxAir : Math.min(this.air,this.maxAir);
     }
@@ -78,19 +83,28 @@
         item.x>=p.x && item.x<=p.x+p.w && Math.abs(item.y-p.y)<110));
       const hidden=picks[Math.floor(picks.length*.62)] || ledges[0];
       this.page={x:hidden.x+hidden.w*.5,y:hidden.y-57,taken:this.r.lore[this.stage]};
-      // Three independent rolls, with a safety net after two completed empty voyages in this region.
-      const part=this.stage-I.REGIONS[area].first;
-      for (const [i,f] of [0,.39,.77].entries()) {
-        const wild=RPG.encounter(this.r,area,part,i===2 && !this.wild.length && this.r.dry[area]===2);
-        if(!wild) continue;
+      const wild=RPG.encounter(this.r,area,this.level.part);
+      if(wild) {
+        const f=[0,.39,.77][Math.floor(random(this.r)*3)];
         const [start,,width]=ground[Math.floor((ground.length-1)*f)];
-        let x=i ? start+width*(.26+random(this.r)*.44) : 460+random(this.r)*72;
+        let x=f ? start+width*(.26+random(this.r)*.44) : 460+random(this.r)*72;
         if(this.springs.some(s=>Math.abs(s.x-x)<80)) x+=104;
-        this.wild.push({...wild,x,y:this.floor(x).y-28,miss:0,taken:false,fed:false});
+        const floor=this.floor(x);
+        x=clamp(x,floor.x+25,Math.min(floor.x+floor.w-25,this.arenaX-40));
+        this.wild.push({...wild,x,y:floor.y-28,dir:1,
+          left:Math.max(floor.x+25,x-100),right:Math.min(floor.x+floor.w-25,this.arenaX-40,x+100),
+          miss:0,taken:false,fed:false});
       }
       if(!markers) return;
+      if(mode==='beacon') {
+        for(const f of [.11,.48,.82]) {
+          const [left,,width]=ground[Math.floor(f*markers.length)];
+          const shelf=ledges.find(l=>l.x>=left && l.x<left+width);
+          this.challenge.push({x:shelf.x+shelf.w/2,y:shelf.y-50,done:false});
+        }
+      }
       if(mode==='rescue' || mode==='siege' || mode==='relay') {
-        const which=mode==='relay' || this.stage===22 ? [.17,.45,.81] : [.22,.72];
+        const which=mode==='relay' || mode==='rescue' && area===8 ? [.17,.45,.81] : [.22,.72];
         for (const f of which) {
           const [x,y]=markers[Math.floor(f*markers.length)];
           this.challenge.push({x,y,started:false,done:false,group:[]});
@@ -105,7 +119,7 @@
       }
     }
 
-    initRift() {
+    initArena() {
       this.arena=this.reachedCamp=true;
       this.camera=this.arenaX;
       this.round=0;
@@ -114,7 +128,14 @@
       this.players[0]=this.player(this.players[0].hero,0,this.arenaX+211);
       this.sync(true);
       this.pet.x=this.arenaX+140; this.pet.y=this.endY-130;
-      this.nextWave();
+      if(this.giant) {
+        const def=I.GIANTS[this.giant];
+        this.level={...this.level,boss:this.giant,name:def.dungeon,mode:'giant',camp:-500,
+          landscape:def.landscape,line:I.MONSTERS[this.giant].hint};
+        this.arenaTime=this.tick;
+        this.boss=this.spawn(this.giant,this.arenaX+920,this.endY,true);
+        this.emit('arena',this.arenaX+640,200,{boss:this.giant});
+      } else this.nextWave();
     }
 
     nextWave() {
@@ -181,12 +202,13 @@
     }
 
     drop(x,y,source) {
-      const {item,recycled}=RPG.gearDrop(this.profile,this.level.area,this.players[0].hero,source,this.difficulty);
+      const {item,recycled}=RPG.gearDrop(this.profile,this.level.area,this.players[0].hero,source);
+      this.dirty=true;
+      if(!item) return null;
       this.goods.push(item);
       this.emit('drop',x,y-53,{item});
       const info=recycled?'背包满 · 已转为矿晶':RPG.gearName(item);
       this.announce(QUALITY[item.rank].name+'  '+info,QUALITY[item.rank].color);
-      this.dirty=true;
       return item;
     }
 
@@ -196,7 +218,8 @@
       this.track('kill');
       if(this.stats.drain) this.heal(p,this.stats.drain);
       this.award(e.def.boss ? 46+this.stage*3 : (e.def.mature?9:5)+Math.floor(this.stage*.6));
-      if (e.def.boss || !this.r.serial || random(this.r)<(e.def.mature?.19:.12)) this.drop(e.x,e.y,e.def.boss?'boss':'foe');
+      if (e.def.boss) this.drop(e.x,e.y,e.def.giant?'giant':'boss');
+      else if(random(this.r)<(e.def.mature ? .09 : .06)) this.drop(e.x,e.y,'foe');
       if(e.def.boss) this.r.ore+=3+this.level.area;
       this.trainPet(e.def.boss ? 6 : e.def.mature ? 2 : 1);
     }
@@ -287,16 +310,13 @@
     settle(first) {
       this.track('clear');
       this.trainPet(6);
-      if(!this.rift) {
-        const a=this.level.area;
-        this.r.dry[a]=this.wild.length ? 0 : Math.min(2,this.r.dry[a]+1);
-      }
-      this.award((first?83:36)+this.stage*4);
+      const firstXP=[76,161,289,400,576,718,867,1030,1050][this.level.area];
+      this.award(first && !this.rift ? firstXP+this.level.part*9 : 36+this.stage*5);
       if(first && !this.rift && this.level.boss) this.r.ore+=4;
       if(this.rift) {
         this.r.rift=Math.max(this.r.rift,this.rift);
         this.r.ore+=8;
-        this.drop(this.gate,this.endY,this.rift%3===0?'legend':'boss');
+        if(this.rift%3===0) this.drop(this.gate,this.endY,'legend');
       }
     }
     result() {
@@ -377,6 +397,18 @@
       for (const marker of this.challenge) {
         const {x,y,group}=marker;
         if (marker.done) continue;
+        if (mode==='beacon') {
+          if(Math.hypot(p.x-x,p.y-48-y)<72) {
+            marker.done=true;
+            p.mp=Math.min(p.maxMp,p.mp+18);
+            this.charge(p,15);
+            this.award(15+this.level.area*5);
+            this.emit('glow',x,y);
+            if(this.challenge.every(m=>m.done)) this.drop(x,y,'challenge');
+            else this.announce('风羽 · 魔力 +18');
+          }
+          continue;
+        }
         if (mode==='relay') {
           if (Math.abs(p.x-x)<59 && Math.abs(p.y-48-(y-94))<99) {
             marker.done=true;
@@ -384,7 +416,7 @@
             this.relayLimit=this.tick+750;
             this.emit('glow',x,y-94);
             if(this.relay===3 && !this.relayFail) {
-              this.drop(x,y,'boss'); this.announce('接力成功 · 奖励装备');
+              this.drop(x,y,'challenge'); this.announce('接力成功 · 奖励装备');
             } else this.announce('点亮时环  '+this.relay+' / 3');
           } else if (p.x>x+110 || this.relayLimit && this.tick>this.relayLimit) {
             if (!this.relayFail) this.announce('接力中断 · 仍可继续冒险');
@@ -427,9 +459,15 @@
     explore() {
       const p=this.players[0];
       if(!this.arena) {
-        for(const w of this.wild) if(!w.taken && !this.r.seen[w.id] && Math.abs(w.x-p.x)<417) {
-          this.r.seen[w.id]=true;
-          this.dirty=true;
+        for(const w of this.wild) {
+          if(w.taken) continue;
+          w.x=clamp(w.x+w.dir*(.95+w.rank*.10),w.left,w.right);
+          if(w.x>=w.right) w.dir=-1;
+          else if(w.x<=w.left) w.dir=1;
+          if(!this.r.seen[w.id] && Math.abs(w.x-p.x)<417) {
+            this.r.seen[w.id]=true;
+            this.dirty=true;
+          }
         }
         this.progressLocks(p);
         const o=this.page;
@@ -451,7 +489,7 @@
         this.air=p.y-90>this.water?Math.max(0,this.air-1):Math.min(this.maxAir,this.air+8);
         if (!this.air && !(t%60)) this.hurtPlayer(p,9,0);
       }
-      if (mode==='storm' && !(t%163)) this.zone('bolt',p.x,this.endY,68,60,17);
+      if (mode==='storm' && !(t%163)) this.zone('bolt',p.x,this.floor(p.x).y,68,60,Math.round(17*this.rule.damage));
       if (this.arena) return;
       if (mode==='heat') {
         const cool=this.visions.some(([x])=>Math.abs(x-p.x)<125);

@@ -149,7 +149,7 @@
           r.items[3]+=nets;give('星砂网 × '+nets);
         }
         if(old<3 && rank===3) {
-          const {item,recycled}=I.RPG.gearDrop(this.profile,this.route,this.profile.hero,this.route%3===2?'legend':'boss');
+          const {item,recycled}=I.RPG.gearDrop(this.profile,this.route,this.profile.hero,this.route%3===2?'legend':'post');
           give(recycled?'背包满，已转为矿晶':I.RPG.QUALITY[item.rank].name+' · '+I.RPG.gearName(item));
         }
       }

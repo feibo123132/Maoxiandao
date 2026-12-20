@@ -12,6 +12,10 @@
     ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'jump',
     Space:'jump',KeyW:'jump',ShiftLeft:'dash',ShiftRight:'dash'
   };
+  const TOWN_MOVE = {
+    KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right',
+    ArrowUp:'up',ArrowLeft:'left',ArrowDown:'down',ArrowRight:'right'
+  };
   const keyText = code => ({
     ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',Space:'空格',ShiftLeft:'L⇧',ShiftRight:'R⇧',
     Comma:',',Period:'.',Slash:'/',Semicolon:';',Backquote:'`',Minus:'-',Equal:'='
@@ -49,10 +53,14 @@
       return true;
     }
 
-    down(code) {
-      const action = this.actions[code];
+    action(code,town) {
+      return town && TOWN_MOVE[code] || this.actions[code];
+    }
+
+    down(code,town=false) {
+      const action = this.action(code,town);
       if (!action) return false;
-      if (!this.keys.has(code)) this.pressed.add(action);
+      if (!this.keys.has(code)) this.pressed.add(code);
       this.keys.add(code);
       return true;
     }
@@ -71,11 +79,11 @@
       this.pressed.clear();
     }
 
-    sample() {
+    sample(town=false) {
       const keys = {};
-      for (const code of this.keys) keys[this.actions[code]] = true;
+      for (const code of this.keys) keys[this.action(code,town)] = true;
       for (const action of this.pointers.values()) keys[action] = true;
-      for (const action of this.pressed) keys[action] = true;
+      for (const tap of this.pressed) keys[this.action(tap,town) || tap] = true;
       this.pressed.clear();
       return [keys];
     }

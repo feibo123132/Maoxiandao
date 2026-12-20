@@ -2,11 +2,30 @@
   'use strict';
   const I=globalThis.Isle;
   const {FOLKS,DISTRICTS}=I.Quests;
-  const WIDTH=1946, FLOOR=623;
-  const locations=[
-    [1012,331,690,1508],[394,1347,1692,871],[510,1388,859,1649],
-    [648,1450,1026,342],[1025,1475,380,718]
+  const WIDTH=2160, STREET=538, MIN_Y=556, MAX_Y=872;
+  const posts=[
+    [[0,1040,632],[10,577,707],[15,1430,608]],
+    [[11,1902,619],[16,1034,608]],
+    [[12,285,650],[17,1194,608]],
+    [[3,692,624],[8,1468,606],[13,1030,720]],
+    [[9,1257,620],[19,774,692]]
   ];
+  // The street entrance, shopkeeper and usable counters are anchored in their painted scenery.
+  const ROOMS=[
+    ['postoffice','风铃邮局',0,370,5,708,428,[['邮路',112,'post'],['居民名册',1122,'residents']]],
+    ['mart','蜂蜜超市',1,448,1,630,428,[['药剂',236,'store',0],['食物',953,'store',1],['捕捉',1168,'store',2]]],
+    ['smithy','铜锤铁匠铺',1,1541,6,467,430,[['锻造',286,'forge'],['强化',1107,'shop']]],
+    ['nursery','兔耳小屋',2,564,2,450,453,[['伙伴图鉴',1107,'pets']]],
+    ['greenhouse','花眠温室',2,1760,7,519,418,[['调制',746,'brew']]],
+    ['tavern','海风食堂',3,1845,18,524,431,[['料理',147,'cook'],['食物',938,'store',1]]],
+    ['library','月光书馆',4,455,14,817,416,[['岛屿收藏',326,'collection'],['冒险手册',1068,'book']]],
+    ['observatory','月轮观星台',4,1866,4,810,445,[['星海裂隙',1017,'rift']]]
+  ].map(([key,name,district,x,owner,at,y,counters])=>({key,name,district,x,owner,at,y,counters}));
+  const nests=[[130,412],[972,397],[297,398],[1190,436]];
+  const homeOf=id=>ROOMS.find(h=>h.owner===id)?.name || DISTRICTS[id%5][0];
+  const distance=(a,b)=>Math.hypot(a.x-b.x,(a.y-b.y)*1.24);
+  const range=n=>n.exit?66:n.room?118:n.service?107:153;
+  const origin=[911,617,765,819,1027];
   const schedules=[
     ['擦拭铜铃','校对历书','给孩子讲故事','为钟楼上弦'],
     ['洗净药瓶','研磨草药','晾晒薄荷','检查炉火'],
@@ -29,13 +48,6 @@
     ['挑鱼','切香草','炖鱼汤','等客人'],
     ['站岗','练习格挡','擦亮盔甲','守夜']
   ];
-  const chats=[
-    ['今天有谁要出海？','邮包里有你的信。','风筝再高一点！','这段曲子送给你。'],
-    ['新药熬好啦！','当、当、当！','面包，趁热吃。','甜苹果，尝一颗？'],
-    ['谁把胡萝卜藏起来啦？','花儿也爱听故事。','小兔子跑哪去了？','小苗又长高了。'],
-    ['咬钩了！','准备解缆！','船长，我来帮忙！','鱼汤出锅喽。'],
-    ['那颗星又亮了。','魔力回路很稳定。','嘘，让我看完这页。','今晚风向有变。']
-  ];
   const FISH=['银鳞鱼','太阳鲷','蓝纹鲈','樱花鳟','飞帆鱼','翡翠虾','金灯鳗','星河锦鲤'];
   class Town {
     constructor(profile,district=0) {
@@ -44,10 +56,7 @@
       this.status='town';
       this.lastKeys=[];
       this.tick=profile.rpg.townTime;
-      this.x=850;
-      this.y=FLOOR;
-      this.vy=0; this.vx=0; this.dir=1; this.stride=0;
-      this.jumps=2;
+      this.stride=0;
       this.travel(district);
     }
     get phase() { return Math.floor(this.tick/10800)%4; }
@@ -55,25 +64,69 @@
       const mins=(Math.floor(this.tick/30)+420)%1440;
       return String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');
     }
-    travel(index,x) {
-      if (!DISTRICTS[index]) return;
-      this.district=index;
-      this.x=x ?? (locations[index][0]+(locations[index][0]<800 ? 145 : -145));
-      this.camera=I.clamp(this.x-640,0,WIDTH-1280);
-      this.vx=this.vy=0; this.y=FLOOR; this.jumps=2;
-      this.dir=this.x<locations[index][0]?1:-1;
-      this.action=null;
-      this.destination=null;
-      this.profile.rpg.visits[index]=true;
-      this.npcs=locations[index].map((base,j)=>({
-        id:index+j*5,x:base,y:588+(j%2)*11,dir:j%2 ? 1 : -1,slot:j
-      }));
-      this.portals=[{x:105,y:595,warp:true},{x:WIDTH-97,y:595,warp:true}];
-      this.petX=this.x-85; this.petY=510;
+    bounds() {
+      return this.room ? {min:this.room.y,max:624,width:1280} : {min:MIN_Y,max:MAX_Y,width:WIDTH};
+    }
+    center(x,y,dir=1) {
+      this.x=x;this.y=y;this.dir=dir;
+      this.camera=this.room?0:I.clamp(this.x-640,0,WIDTH-1280);
+      this.cameraY=this.room?0:115+(this.y-MIN_Y)*.4;
+      this.destination=this.action=this.pointed=null;
+      this.sprint=this.vx=this.vy=0;
+      this.petX=this.x-dir*83;this.petY=this.y-103;
       this.arrival=this.tick;
+      this.changed=true;
       this.readSigns();
     }
+    travel(index,x,y=672) {
+      if(!Number.isInteger(index) || !DISTRICTS[index]) return false;
+      this.room=null;
+      this.district=index;
+      this.profile.rpg.visits[index]=true;
+      this.npcs=posts[index].map(([id,x,y])=>({id,x,y,dir:x<1080?1:-1}));
+      this.portals=[{x:98,y:670,warp:true},{x:WIDTH-98,y:670,warp:true}];
+      this.doors=ROOMS.filter(h=>h.district===index).map(room=>({x:room.x,y:MIN_Y,room}));
+      this.stations=[];
+      this.center(x ?? origin[index],I.clamp(y,MIN_Y,MAX_Y),index===1 || index===2 || index===3 ? -1 : 1);
+      return true;
+    }
+    enter(key) {
+      const room=ROOMS.find(h=>h.key===key && h.district===this.district);
+      if(!room || this.room) return false;
+      this.room=room;
+      this.npcs=[{id:room.owner,x:room.at,y:room.y+18,dir:room.at>=640?-1:1}];
+      this.doors=[{x:640,y:618,exit:true}];
+      if(key==='nursery') this.doors.push({x:640,y:room.y,exit:true,back:true});
+      this.portals=[];
+      this.stations=room.counters.map(([name,x,service,stock=0])=>({name,x,y:room.y,service,stock}));
+      this.center(room.at<640?715:557,541,room.at>=640?1:-1);
+      return true;
+    }
+    leave() {
+      if(!this.room) return false;
+      return this.travel(this.room.district,this.room.x,MIN_Y+76);
+    }
+    visit(id) {
+      if(!Number.isInteger(id) || !FOLKS[id]) return false;
+      const home=ROOMS.find(h=>h.owner===id);
+      if(this.district!==id%5 || this.room) this.travel(id%5);
+      if(home) this.enter(home.key);
+      const n=this.npcs.find(n=>n.id===id);
+      const dir=n.x>(this.room?640:WIDTH/2)?1:-1;
+      this.center(n.x-dir*106,n.y+39,dir);
+      return true;
+    }
     readSigns() {
+      this.resting=[];
+      if(this.room?.key==='nursery') {
+        const r=this.profile.rpg;
+        const reserve=r.pets.filter(p=>p && p.id!==r.pet).sort((a,b)=>b.bond-a.bond || a.id-b.id);
+        const start=reserve.length>nests.length ? Math.floor(this.arrival/900)%reserve.length : 0;
+        for(let i=0;i<Math.min(nests.length,reserve.length);i++) {
+          const [x,bed]=nests[i];
+          this.resting.push({x,y:this.room.y,bed,pet:reserve[(start+i)%reserve.length].id});
+        }
+      }
       const tasks=I.Quests.tasks(this.profile);
       for(const npc of this.npcs) {
         const offered=tasks.filter(t=>t.owner===npc.id);
@@ -84,141 +137,196 @@
       }
     }
     near() {
-      return [...this.npcs,...this.portals].filter(n=>Math.abs(n.x-this.x)<161)
-        .sort((a,b)=>Math.abs(a.x-this.x)-Math.abs(b.x-this.x))[0];
+      let best,closest=Infinity;
+      for(const n of [...this.npcs,...this.portals,...this.doors,...this.stations,...this.resting]) {
+        const d=distance(this,n);
+        if(d<range(n) && d<closest) {best=n;closest=d;}
+      }
+      return best;
+    }
+    targetAt(x,y) {
+      const px=x+this.camera,py=y+this.cameraY;
+      const buddy=this.resting.find(n=>Math.abs(px-n.x)<=44 && py>n.bed-73 && py<=n.bed+10);
+      if(buddy) return buddy;
+      const targets=[...this.npcs,...this.portals,...this.doors,...this.stations];
+      return targets.find(n=>{
+        const w=n.room?92:n.service?79:65;
+        const height=n.room || n.service || n.back?205:n.exit?42:n.warp?165:145;
+        return Math.abs(px-n.x)<w && py>=n.y-height && py<=n.y+24;
+      });
     }
     click(x,y) {
-      const world=x+this.camera;
-      const target=[...this.npcs,...this.portals].find(n=>Math.abs(world-n.x)<79 && y>n.y-192 && y<n.y+33);
+      const target=this.targetAt(x,y);
+      const b=this.bounds();
+      this.destination=this.action=null;
       if(target) {
-        if(Math.abs(this.x-target.x)<162) this.action=target;
-        else this.destination={target};
-      } else this.destination={x:I.clamp(world,33,WIDTH-33)};
+        if(distance(this,target)<range(target)) this.action=target;
+        else this.destination={x:target.x,y:target.y,target};
+      } else {
+        const edge=this.room?53:32;
+        this.destination={x:I.clamp(x+this.camera,edge,b.width-edge),y:I.clamp(y+this.cameraY,b.min,b.max)};
+      }
     }
     step(keys) {
       this.tick++;
       this.profile.rpg.townTime=this.tick%43200;
       const k=keys[0] || {},old=this.lastKeys[0] || {};
       this.lastKeys=[{...k}];
-      let dx=Number(!!k.right)-Number(!!k.left);
-      if(dx) this.destination=null;
+      let dx=Number(!!k.right)-Number(!!k.left),dy=Number(!!k.down)-Number(!!k.up);
+      if(dx || dy) this.destination=null;
       if(this.destination) {
-        const n=this.destination.target;
-        const delta=(n?.x ?? this.destination.x)-this.x;
-        if(Math.abs(delta)<(n?113:8)) {
+        const d=this.destination;
+        if(distance(this,d)<(d.target?range(d.target)*.81:7)) {
           this.destination=null;
-          if(n) this.action=n;
-        } else dx=Math.sign(delta);
+          if(d.target) this.action=d.target;
+        } else {
+          dx=d.x-this.x;dy=(d.y-this.y)*1.4;
+        }
       }
-      if(k.interact && !old.interact) { this.action=this.near(); this.destination=null; }
-      if(k.jump && !old.jump && this.jumps) { this.vy=this.jumps===2?-12:-10; this.jumps--; }
-      if(k.dash && !old.dash) this.sprint=11;
+      if(k.interact && !old.interact) {
+        this.action=this.near();this.destination=null;
+      }
+      if(k.dash && !old.dash) this.sprint=13;
       if(this.sprint) this.sprint--;
-      if(dx) this.dir=dx;
-      this.vx=I.approach(this.vx,this.sprint?this.dir*13:dx*5.9,1.5);
-      this.stride+=Math.abs(this.vx)*.033;
+      if(dx) this.dir=Math.sign(dx);
+      const speed=(this.sprint?11.4:5.73)/Math.max(1,Math.hypot(dx,dy));
+      const b=this.bounds();
+      this.vx=I.approach(this.vx,dx*speed,1.95);
+      this.vy=I.approach(this.vy,dy*speed*.74,1.63);
       this.x+=this.vx;
-      this.y+=this.vy+=.56;
-      if (this.y>=FLOOR) { this.y=FLOOR; this.vy=0; this.jumps=2; }
-      if(this.x<19 || this.x>WIDTH-19) {
+      this.y=I.clamp(this.y+this.vy,b.min,b.max);
+      if(this.y===b.min || this.y===b.max) this.vy=0;
+      if(this.room) {
+        this.x=I.clamp(this.x,53,b.width-53);
+        if(this.x===53 || this.x===b.width-53) this.vx=0;
+      } else if(this.x<19 || this.x>WIDTH-19) {
         const left=this.x<19;
-        this.travel((this.district+(left?4:1))%5,left?WIDTH-72:72);
-        this.changed=true;
+        this.travel((this.district+(left?4:1))%5,left?WIDTH-72:72,this.y);
+        this.dir=left?-1:1;
       }
-      this.camera+=(I.clamp(this.x-640,0,WIDTH-1280)-this.camera)*.115;
-      this.petX+=(this.x-this.dir*82-this.petX)*.069;
+      this.stride+=Math.hypot(this.vx,this.vy)*.033;
+      if(!this.room) {
+        this.camera+=(I.clamp(this.x-640,0,WIDTH-1280)-this.camera)*.115;
+        this.cameraY+=(115+(this.y-MIN_Y)*.4-this.cameraY)*.168;
+      }
+      this.petX+=(I.clamp(this.x-this.dir*82,34,b.width-34)-this.petX)*.069;
       this.petY+=(this.y-100+Math.sin(this.tick*.063)*8-this.petY)*.07;
-      for (const npc of this.npcs) {
-        if(Math.abs(npc.x-this.x)<161) npc.dir=Math.sign(this.x-npc.x) || npc.dir;
-      }
+      for (const npc of this.npcs) if(distance(this,npc)<185) npc.dir=Math.sign(this.x-npc.x) || npc.dir;
     }
   }
 
   function paintTown(render,g) {
-    const {c}=render, t=g.tick, district=g.district, cam=Math.round(g.camera);
+    const {c}=render,t=render.settings.motion?g.tick:0,cam=Math.round(g.camera);
     const {sprite,images}=I.art;
     const {ink,round,shadow,glow,sparkle,ring,disk}=I.draw;
-    const pet=g.profile.rpg.pet;
+    const district=g.district,pet=g.profile.rpg.pet,hover=g.near();
     c.save();
-    c.translate(-cam,0);
-    c.drawImage(images[DISTRICTS[district][1]],0,0,WIDTH,720);
-    c.fillStyle=['#ffc25208','#f3e68305','#fa723029','#18245661'][g.phase];
-    if(district!==4) c.fillRect(0,0,WIDTH,720);
+    c.translate(-cam,-Math.round(g.cameraY));
+    if(g.room) {
+      c.drawImage(images[g.room.key],0,0,1280,720);
+    } else {
+      // Keep building proportions independent of the walkable depth. The join follows each kerb.
+      const img=images[DISTRICTS[district][1]],kerb=[603,603,578,603,585][district];
+      c.drawImage(img,0,0,img.width,kerb,0,0,WIDTH,STREET);
+      const lane=images[district===4?'moonlane':district===3?'boardwalk':'cobbles'];
+      c.drawImage(lane,0,26,lane.width,590,0,STREET,WIDTH,440);
+      const shade=c.createLinearGradient(0,STREET,0,STREET+66);
+      shade.addColorStop(0,district===4?'#180d3faa':'#7f472c78');
+      shade.addColorStop(.24,district===4?'#2e225376':'#763e243a');
+      shade.addColorStop(1,'transparent');
+      c.fillStyle=shade;c.fillRect(cam,STREET,1280,66);
+      c.fillStyle=['#ffc25208','#f3e68305','#fa723029','#18245661'][g.phase];
+      if(district!==4) c.fillRect(cam,0,1280,980);
+    }
     if(render.settings.motion) {
-      for(let i=0;i<36;i++) {
-        const x=(i*381+t*(.38+i%4*.23))%(WIDTH+60)-30;
-        const y=(t*(district===2 ? .69 : .18)+i*113+Math.sin(t*.03+i*.5)*19)%585;
-        c.save(); c.translate(x,y);
-        c.globalAlpha=.53+Math.sin(i+t*.044)*.36;
-        if (district===2 || district===0 && i%2) {
+      const petals=!g.room && (district===0 || district===2);
+      for(let i=0;i<(g.room?18:39);i++) {
+        const x=(i*381+t*(.17+i%4*.15))%((g.room?1280:WIDTH)+60)-30;
+        const y=(t*(petals?.64:.15)+i*113+Math.sin(t*.03+i*.5)*19)%(g.room?492:770);
+        c.save();c.translate(x,y);
+        c.globalAlpha=.42+Math.sin(i+t*.044)*.31;
+        if(petals && i%3!==2) {
           c.rotate(t*.041+i*3);
-          c.beginPath(); c.ellipse(0,0,5.6,2.8,0,0,Math.PI*2);
-          c.fillStyle=district===2?'#ffb5da':'#def777'; c.fill();
+          c.beginPath();c.ellipse(0,0,5.6,2.8,0,0,Math.PI*2);
+          c.fillStyle=district===2?'#ffb5da':'#def777';c.fill();
         } else {
           glow(c,0,0,14,'#ffe88999');
-          sparkle(c,0,0,3+i%5,'#fffbd1');
+          sparkle(c,0,0,2+i%4,'#fffbd1');
         }
         c.restore();
       }
     }
-    const hover=g.near();
+    function halo(x,y,size,color='#ffec93') {
+      c.save();c.translate(x,y);c.scale(1,.33);
+      ring(c,0,0,size+Math.sin(t*.09)*4,color,4);
+      ring(c,0,0,size-7,'#fffff4ac',2);
+      c.restore();
+    }
+    for(const n of g.resting) {
+      const buddy=g.profile.rpg.pets[n.pet],grown=I.RPG.evolved(buddy);
+      const hot=g.pointed===n || g.destination?.target===n || hover===n;
+      const y=n.bed-(hot?6:0)-Math.sin(t*.052+n.pet)*1.6;
+      c.save();c.translate(n.x,y);c.scale(n.x<640?1:-1,1);
+      shadow(c,0,0,26);
+      if(hot) halo(0,0,32,'#fff4bc');
+      sprite(c,...I.RPG.petArt(n.pet,grown),0,0,0,grown?65:53);
+      c.restore();
+    }
+    for(const n of [...g.doors,...g.stations]) {
+      const hot=hover===n || g.pointed===n || g.destination?.target===n;
+      const label=n.exit?'出门':n.room?.name || n.name;
+      const x=n.x, y=n.y, w=label.length*16+38,top=y-(n.room?170:n.back?146:n.exit?16:126);
+      if(n.exit && !n.back) halo(x,y,62,'#fff2bf');
+      else if(hot) halo(x,y,45);
+      c.save();c.translate(x,top);
+      round(c,-w/2,-14,w,29,14,hot?'#0a7066f7':'#54352bf3',hot?'#fff5b9':'#ffcc82',2);
+      ink(c,label,8,1,16,hot?'#fffaba':'#fff5da','#522811',1);
+      c.translate(-w/2+16,Math.sin(t*.07)*1.9);
+      c.beginPath();
+      c.moveTo(-5,n.exit?-3:3);c.lineTo(0,n.exit?2:-2);c.lineTo(5,n.exit?-3:3);
+      c.strokeStyle='#ffdc68';c.lineWidth=3;c.lineCap='round';c.stroke();c.restore();
+    }
     for(const gate of g.portals) {
-      const x=gate.x,y=gate.y;
-      shadow(c,x,y,53);
-      glow(c,x,y-56,114,'#4efdf7aa');
+      const {x,y}=gate;
+      shadow(c,x,y,53);glow(c,x,y-56,114,'#4efdf7aa');
       sprite(c,'props',15,x,y,0,153);
-      c.save(); c.translate(x,y-65); c.scale(.64,1);
+      c.save();c.translate(x,y-65);c.scale(.64,1);
       ring(c,0,0,43+Math.sin(t*.068)*5,'#d7fffcce',3);
       for(let j=0;j<6;j++) sparkle(c,Math.sin(t*.035+j*1.05)*48,Math.cos(t*.035+j*1.05)*48,6,'white');
       c.restore();
-      ink(c,'传送点',x,y-168,17,hover===gate?'#fff58d':'white');
+      if(hover===gate || g.pointed===gate) halo(x,y,56,'#abffea');
     }
-    // Anchor each resident's feet to their post, even during the idle animation.
-    for (const n of g.npcs) {
-      const {x,y,dir,id,slot}=n, near=n===hover;
-      const height=[10,12,13].includes(id)?93:119;
-      const breath=render.settings.motion?Math.sin(t*.042+id)*.009:0;
-      const top=y-height-23;
-      shadow(c,x,y,39);
-      c.save(); c.translate(x,y); c.scale(dir,1+breath);
-      sprite(c,'folks',id,0,0,0,height);
+    if(g.destination) halo(g.destination.x,g.destination.y,21,'#e3ffff');
+    const zoom=y=>g.room ? 1.04+(y-g.room.y)*.001 : .92+(y-MIN_Y)*.00088;
+    // Depth sorting changes occlusion only. A shopkeeper never leaves their post.
+    for(const actor of [...g.npcs,g].sort((a,b)=>a.y-b.y)) {
+      const {x,y,dir,id}=actor,scale=zoom(y);
+      if(x-cam<-100 || x-cam>1380) continue;
+      shadow(c,x,y,37*scale);
+      if(actor===hover || actor===g.pointed) halo(x,y,39*scale);
+      c.save();c.translate(Math.round(x),Math.round(y));c.scale(dir*scale,scale);
+      if(actor===g) {
+        const pose=g.sprint?12:Math.hypot(g.vx,g.vy)>.6?Math.floor(g.stride)%4:4;
+        render.drawPose(c,g.profile.hero,pose);
+      } else {
+        const height=[10,12,13].includes(id)?93:119;
+        const breath=render.settings.motion?Math.sin(t*.042+id)*.009:0;
+        sprite(c,'folks',id,0,0,0,height*(1+breath));
+        if(actor.badge && actor.badge!=='…') {
+          c.scale(dir,1);
+          const h=-height-22+Math.sin(t*.073+id)*3;
+          disk(c,0,h,13,actor.badge==='?'?'#39eeba':'#ffd147');
+          ring(c,0,h,13,'#753609',2);
+          ink(c,actor.badge,0,h,19,'#633519','#fff4af',2);
+        }
+      }
       c.restore();
-      if(x-cam<-90 || x-cam>1370) continue;
-      const label=FOLKS[id][0]+' · '+FOLKS[id][1], len=label.replace(' · ','').length*16+39;
-      round(c,x-len/2,top-12,len,26,13,near?'#154c56f5':'#27253ede',near?'#fffbb5':'#fbdd919c',1.4);
-      ink(c,label,x,top+1,15,near?'#fff099':'#fffbea','#3c261d',1);
-      if (n.badge) {
-        const h=top-41+Math.sin(t*.073+id)*3;
-        disk(c,x,h,15,n.badge==='?'?'#39eeba':'#ffd147'); ring(c,x,h,15,'#753609',2);
-        ink(c,n.badge,x,h,22,'#633519','#fff4af',2);
-      }
-      if (Math.floor(t/237)%4===slot && t%237<165 && !near && x-cam>121 && x-cam<1150) {
-        const str=chats[district][slot],size=str.length*16+24;
-        round(c,x-size/2,top-104,size,36,16,'#fffceaf4','#6d381c',2);
-        ink(c,str,x,top-86,16,'#673918','#fff',0);
-      }
     }
-    c.save(); c.translate(Math.round(g.petX),Math.round(g.petY)); c.scale(g.dir,1);
+    c.save();c.translate(Math.round(g.petX),Math.round(g.petY));c.scale(g.dir,1);
     const grown=I.RPG.evolved(g.profile.rpg.pets[pet]);
     sprite(c,...I.RPG.petArt(pet,grown,[0,1,2,1][Math.floor(t/7)%4]),0,0,0,grown?68:59,.5,.5);
     c.restore();
-    shadow(c,g.x,FLOOR,39);
-    c.save(); c.translate(Math.round(g.x),Math.round(g.y)); c.scale(g.dir,1);
-    const pose=g.sprint?12:g.y<FLOOR?(g.vy<0?6:7):Math.abs(g.vx)>.6?Math.floor(g.stride)%4:4;
-    render.drawPose(c,g.profile.hero,pose); c.restore();
-    if(g.destination) {
-      const to=g.destination.target?.x ?? g.destination.x;
-      c.save(); c.translate(to,FLOOR); c.scale(1,.36);
-      ring(c,0,0,14+Math.sin(t*.19)*4,'white',4); c.restore();
-    }
-    c.restore();
-    c.save();
-    if(g.y<FLOOR-78) c.globalAlpha=.38;
-    const title=DISTRICTS[district][0];
-    round(c,515,19,250,54,26,'#172843df','#ffe1a3');
-    ink(c,title,601,46,23,'#fff7d4','#1d233a',3);
-    ink(c,g.time,707,46,18,'#ffdb78','#292133',2);
     c.restore();
   }
-  Object.assign(I,{Town,paintTown,schedules,FISH});
+  Object.assign(I,{Town,paintTown,schedules,FISH,ROOMS,homeOf});
 })();

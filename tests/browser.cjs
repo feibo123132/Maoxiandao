@@ -28,11 +28,14 @@ async function test(browser) {
     const state = async name => page.waitForSelector('#isle[data-state="'+name+'"]',{timeout:4000});
     const check = async name => { await state(name); await page.waitForTimeout(265); await snap(name); };
     await page.waitForFunction(()=>window.Isle && Isle.art.images.sword && Isle.art.images.sword.complete);
-    await click('map'); await check('map');
+    await click('village'); await click('hero',1);
+    await page.locator('#role-name').fill('测试星璃');
+    await click('createRole'); await state('town');
+    await click('book'); await check('book'); await click('bookTab',2); await snap('bestiary');
+    await key('Escape'); await click('map'); await check('map');
     await click('stage',0); await check('select');
     await click('shop'); await check('shop'); await key('Escape');
-    await click('book'); await check('book'); await click('bookTab',2); await snap('bestiary');
-    await key('Escape'); await key('Enter');
+    await key('Enter');
     await check('play');
     await page.keyboard.down('d'); await page.keyboard.down('j');
     await page.waitForTimeout(1600);
@@ -46,21 +49,26 @@ async function test(browser) {
     await state('play');
     await page.keyboard.down('z'); await page.waitForTimeout(300); await snap('jump'); await page.keyboard.up('z');
     await click('pause'); await click('home'); await state('title');
-    await click('solo'); await key('ArrowRight'); await check('select');
+    await click('map'); await click('solo'); await key('ArrowRight'); await check('select');
+    assert.match(await page.locator('.departure').innerText(),/测试星璃/);
     await click('start'); await state('play'); await page.waitForTimeout(350); await snap('archer');
     await key('Escape'); await click('home');
-    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(Isle.SAVE_KEY)).prefs.keys.jump),'KeyZ');
+    assert.equal(await page.evaluate(()=>new Isle.Archive(localStorage).read().prefs.keys.jump),'KeyZ');
   }
   if (process.argv[2]==='save') {
     const click=action=>page.locator('[data-action="'+action+'"]').filter({visible:true}).last().click({timeout:3500});
     const at=name=>page.waitForSelector('main[data-state="'+name+'"]',{timeout:3500});
-    const value=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Isle.SAVE_KEY)));
+    const value=()=>page.evaluate(()=>new Isle.Archive(localStorage).read());
+    await click('village');
+    await page.locator('[data-action="hero"][data-value="0"]').click();
+    await page.locator('#role-name').fill('测试剑士');
+    await click('createRole'); await at('town'); await click('home');
     await click('settings');
     await click('motion');
     await snap('save-settings');
     const initial=await value();
     const [download]=await Promise.all([page.waitForEvent('download',{timeout:4000}),click('export')]);
-    assert.equal(download.suggestedFilename(),'风铃岛存档.json');
+    assert.equal(download.suggestedFilename(),'风铃岛-测试剑士.json');
     const parsed=JSON.parse(fs.readFileSync(await download.path(),'utf8'));
     assert.deepEqual(parsed.profile,initial);
     const loadFile=async text=>page.locator('#restore').setInputFiles({
@@ -70,7 +78,8 @@ async function test(browser) {
     await page.waitForSelector('#notice:not([hidden])',{timeout:2800});
     assert.deepEqual(await value(),initial);
     parsed.profile.coins=251;
-    parsed.profile.hero=1;
+    parsed.profile.name='导入星璃';
+    parsed.profile.hero=parsed.profile.rpg.job=1;
     parsed.profile.records[0]={stars:3,bells:3,time:37};
     await loadFile(JSON.stringify(parsed));
     await at('importSave'); await snap('save-confirm');
@@ -80,12 +89,16 @@ async function test(browser) {
     await loadFile(JSON.stringify(parsed));
     await at('importSave');
     await click('confirmSave');
-    await at('title');
+    await at('roster');
+    assert.equal(await page.locator('.save-slot').count(),2);
+    const original=await page.evaluate(()=>[...new Isle.Archive(localStorage).slots.values()].find(p=>p.hero===0));
+    assert.deepEqual(original,initial);
     await page.reload();
     assert.deepEqual(await value(),parsed.profile);
-    await click('solo');
-    assert.match(await page.locator('.select-level').innerText(),/橡果山道/);
-    assert.equal(await page.locator('.hero[aria-pressed=true]').getAttribute('data-value'),'1');
+    await click('map');await click('solo');
+    assert.match(await page.locator('.departure h3').innerText(),/麦浪小径/);
+    assert.match(await page.locator('.departure').innerText(),/导入星璃/);
+    assert.equal(await page.locator('.hero').count(),0);
   }
   assert.deepEqual(errors, []);
   console.log('Browser checks passed.');
